@@ -1,6 +1,6 @@
 #!/bin/sh
-# [INPUT]: 由 netifd hotplug 触发，读取环境变量 ACTION 与 INTERFACE，依赖 /usr/sbin/opkg-select-mirror
-# [OUTPUT]: 首次 WAN 联网或距上次选源超 7 天时，后台异步触发 opkg-select-mirror 自动择优
+# [INPUT]: 由 netifd hotplug 触发，读取环境变量 ACTION 与 INTERFACE，依赖 /usr/sbin/pkg-select-mirror
+# [OUTPUT]: 首次 WAN 联网或距上次选源超 7 天时，后台异步触发 pkg-select-mirror 自动择优
 # [POS]: files/etc/hotplug.d/iface/ 的联网选源触发器，不阻塞接口上线流程
 # [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 
@@ -11,9 +11,8 @@ case "${INTERFACE:-}" in
 	*) exit 0 ;;
 esac
 
-STAMP_FILE="/etc/opkg/.mirror-selected"
+STAMP_FILE="/etc/pkg-mirror.selected"
 
-# 首次联网必跑；已选源且未满 7 天则跳过，避免频繁重拨反复测速
 if [ -f "$STAMP_FILE" ]; then
 	if [ -z "$(find "$STAMP_FILE" -mtime +7 2>/dev/null)" ]; then
 		exit 0
@@ -22,6 +21,6 @@ fi
 
 (
 	sleep 5
-	/usr/sbin/opkg-select-mirror
+	/usr/sbin/pkg-select-mirror
 ) >/dev/null 2>&1 &
 exit 0

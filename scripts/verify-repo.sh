@@ -51,7 +51,7 @@ if grep -rnE 'luci-theme-argon|luci-app-argon-config|luci-app-adguardhome|luci-a
 fi
 echo "✓ 禁包门禁通过"
 
-echo "=== [4/6] TurboACC 2026-04 锁版门禁 ==="
+echo "=== [4/6] TurboACC 锁版门禁 ==="
 # shellcheck source=scripts/versions.env
 source scripts/versions.env
 for var in TURBOACC_LUCI_COMMIT TURBOACC_PACKAGE_COMMIT; do
@@ -75,6 +75,7 @@ fi
 for sym in \
   CONFIG_PACKAGE_opensurge=y \
   CONFIG_PACKAGE_luci-app-openclash=y \
+  CONFIG_PACKAGE_luci-app-package-manager=y \
   CONFIG_PACKAGE_luci-theme-maofan=y \
   CONFIG_PACKAGE_luci-app-maofan=y \
   CONFIG_PACKAGE_maofan-data=y \
@@ -87,6 +88,10 @@ for sym in \
     exit 1
   }
 done
+grep -q '^CONFIG_PACKAGE_bmgsw=y$' configs/devices/seed-ac2.config || {
+  echo "ERROR: configs/devices/seed-ac2.config 缺少 CONFIG_PACKAGE_bmgsw=y" >&2
+  exit 1
+}
 for ipv6_rule in \
   "filter_aaaa='0'" \
   "ip6ifaceid='eui64'" \
@@ -99,16 +104,16 @@ for ipv6_rule in \
     exit 1
   }
 done
-mirror_count="$(grep -c '^https://' files/etc/opkg/mirrors.list || true)"
+mirror_count="$(grep -c '^https://' files/etc/pkg-mirrors.list || true)"
 if [ "${mirror_count}" -lt 5 ]; then
-  echo "ERROR: files/etc/opkg/mirrors.list 有效镜像数量不足 (${mirror_count})" >&2
+  echo "ERROR: files/etc/pkg-mirrors.list 有效镜像数量不足 (${mirror_count})" >&2
   exit 1
 fi
-grep -q '^https://downloads\.immortalwrt\.org$' files/etc/opkg/mirrors.list || {
-  echo "ERROR: files/etc/opkg/mirrors.list 缺少官方源兜底" >&2
+grep -q '^https://downloads\.immortalwrt\.org$' files/etc/pkg-mirrors.list || {
+  echo "ERROR: files/etc/pkg-mirrors.list 缺少官方源兜底" >&2
   exit 1
 }
-echo "✓ Vermagic、必选包、默认 IPv6 与 OPKG 镜像池检查通过"
+echo "✓ Vermagic、必选包、默认 IPv6 与双模软件源镜像池检查通过"
 
 echo "=== [6/6] GEB 分形文档同构门禁（L1 / L2 / L3） ==="
 python3 - <<'PY'

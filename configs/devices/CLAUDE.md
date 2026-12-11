@@ -2,7 +2,7 @@ module: configs/devices/
 level: L2
 parent: ../CLAUDE.md
 members:
-  seed-ac2.config: BeeconMini SEED AC2 差异配置，启用 RTL8373 与 poemgr，关闭 MT7981 Wi-Fi 固件
+  seed-ac2.config: BeeconMini SEED AC2 差异配置，启用官方用户态 bmgsw、mdio-netlink 与 i2c-gpio，关闭 MT7981 Wi-Fi 固件
   rax3000m-emmc.config: CMCC RAX3000M eMMC 差异配置，启用 cmcc_rax3000m、MT7981B Wi-Fi 6 与 256MB rootfs
   x86-64.config: x86-64 通用设备差异配置，启用 generic profile 与 qemu-ga
 protocol: [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md

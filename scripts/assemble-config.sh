@@ -60,8 +60,10 @@ make defconfig
 echo "=== 正向必选门禁校验 ==="
 REQUIRED_SYMBOLS=(
   "${DEVICE_SYMBOL}"
+  "CONFIG_USE_APK"
   "CONFIG_USE_LLVM_HOST"
   "CONFIG_PACKAGE_dnsmasq-full"
+  "CONFIG_PACKAGE_luci-app-package-manager"
   "CONFIG_PACKAGE_luci-theme-maofan"
   "CONFIG_PACKAGE_luci-app-maofan"
   "CONFIG_PACKAGE_maofan-data"
@@ -74,6 +76,11 @@ REQUIRED_SYMBOLS=(
   "CONFIG_PACKAGE_kmod-nft-fullcone"
   "CONFIG_PACKAGE_kmod-tcp-bbr"
 )
+if [ "${DEVICE}" = "seed-ac2" ]; then
+  REQUIRED_SYMBOLS+=(
+    "CONFIG_PACKAGE_bmgsw"
+  )
+fi
 if [ "${ENABLE_SFE}" = "true" ]; then
   REQUIRED_SYMBOLS+=(
     "CONFIG_PACKAGE_kmod-shortcut-fe"

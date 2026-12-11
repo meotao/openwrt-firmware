@@ -1,0 +1,15 @@
+#!/bin/sh
+# [INPUT]: 依赖固件默认生成的 /etc/apk/repositories.d/distfeeds.list 或 /etc/opkg/distfeeds.conf
+# [OUTPUT]: 备份原始源为 .orig 并将离线初始源指向中国大陆镜像 mirrors.vsean.net/openwrt
+# [POS]: files/etc/uci-defaults/ 的软件源初始化钩子，联网后由 96-pkg-mirror 自动测速择优
+# [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
+
+DEFAULT_CN_MIRROR="https://mirrors.vsean.net/openwrt"
+
+for feeds in /etc/apk/repositories.d/distfeeds.list /etc/opkg/distfeeds.conf; do
+	if [ -f "$feeds" ]; then
+		[ -f "${feeds}.orig" ] || cp "$feeds" "${feeds}.orig"
+		sed -i "s|https://downloads.immortalwrt.org|${DEFAULT_CN_MIRROR}|g" "$feeds"
+	fi
+done
+exit 0

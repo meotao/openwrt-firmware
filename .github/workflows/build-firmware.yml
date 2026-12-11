@@ -2,7 +2,7 @@ name: Build OpenWrt Firmware
 
 on:
   push:
-    branches: [main, dev]
+    branches: [main, openwrt-25.12, dev]
   pull_request:
   workflow_dispatch:
     inputs:
@@ -138,15 +138,15 @@ jobs:
           sudo mkdir -p "$WORKSPACE"
           sudo chown "$USER:$GROUPS" "$WORKSPACE"
 
-      - name: 克隆 ImmortalWrt 锁定基线
+      - name: 克隆 ImmortalWrt 25.12.1 锁定基线
         working-directory: ${{ env.WORKSPACE }}
         run: |
           source "$GITHUB_WORKSPACE/scripts/versions.env"
-          git clone "$IMMORTALWRT_REPO" openwrt
+          git clone --branch "$IMMORTALWRT_BRANCH" "$IMMORTALWRT_REPO" openwrt
           cd openwrt
           git checkout "$IMMORTALWRT_COMMIT"
 
-      - name: 整合 2026-04 锁定版 TurboACC
+      - name: 整合 Linux 6.12 锁定版 TurboACC
         run: |
           bash scripts/integrate-turboacc.sh \
             "$WORKSPACE/openwrt" \
@@ -231,9 +231,9 @@ jobs:
         if: ${{ github.event.inputs.publish_release == true }}
         run: |
           source scripts/versions.env
-          echo "release_tag=${{ matrix.tag_prefix }}-$(date +'%Y%m%d-%H%M')" >> "$GITHUB_OUTPUT"
+          echo "release_tag=25.12-${{ matrix.tag_prefix }}-$(date +'%Y%m%d-%H%M')" >> "$GITHUB_OUTPUT"
           echo "release_date=$(date +'%Y-%m-%d %H:%M')" >> "$GITHUB_OUTPUT"
-          echo "immortalwrt_commit=${IMMORTALWRT_COMMIT}" >> "$GITHUB_OUTPUT"
+          echo "immortalwrt_commit=${IMMORTALWRT_COMMIT:0:7}" >> "$GITHUB_OUTPUT"
           echo "maofan_tag=${MAOFAN_TAG}" >> "$GITHUB_OUTPUT"
           echo "opensurge_ref=${OPENSURGE_REF}" >> "$GITHUB_OUTPUT"
           echo "default_lan_ip=${DEFAULT_LAN_IP}" >> "$GITHUB_OUTPUT"
@@ -245,14 +245,14 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           tag_name: ${{ steps.tag.outputs.release_tag }}
-          name: "${{ matrix.label }} (${{ steps.tag.outputs.release_date }})"
+          name: "25.12 ${{ matrix.label }} (${{ steps.tag.outputs.release_date }})"
           body: |
-            ## ImmortalWrt 24.10.1 + OpenSurge + MaoFan + TurboACC (${{ matrix.label }})
-            - **源码**: BeeconMini/immortalwrt (`${{ steps.tag.outputs.immortalwrt_commit }}`) | 内核 6.6.86
+            ## ImmortalWrt 25.12.1 (APK / Linux 6.12) + OpenSurge + MaoFan + TurboACC (${{ matrix.label }})
+            - **源码**: BeeconMini/immortalwrt `25.12.1` (`${{ steps.tag.outputs.immortalwrt_commit }}`) | 内核 6.12.94 | 包管理器 `apk`
             - **主题**: MaoFan `${{ steps.tag.outputs.maofan_tag }}`（默认激活）
             - **代理**: OpenSurge Router `${{ steps.tag.outputs.opensurge_ref }}`（主用）+ OpenClash（备份共存，运行时二选一启停）
-            - **加速**: TurboACC 2026-04 锁版（Flow Offload + Fullcone NAT + BBR，SFE=${{ github.event.inputs.enable_sfe || 'true' }}）
+            - **加速**: TurboACC Linux 6.12 锁版（Flow Offload + Fullcone NAT + BBR，SFE=${{ github.event.inputs.enable_sfe || 'true' }}）
             - **默认 IPv6**: Aethersailor 方案 A（不滤 AAAA / WAN 自动 PD / LAN 纯 SLAAC 且不通告 IPv6 DNS）
-            - **软件源**: 内置 6 个实测中国大陆镜像 + 官方源兜底，WAN 上线自动并行测速择优（支持手动 `opkg-select-mirror`）
+            - **软件源**: 内置 6 个实测中国大陆镜像 + 官方源兜底，WAN 上线自动并行测速择优（支持手动 `pkg-select-mirror`）
             - **默认 IP**: `${{ steps.tag.outputs.default_lan_ip }}` | 用户名: `root` | 密码: 无
           files: firmware/${{ matrix.device }}/*

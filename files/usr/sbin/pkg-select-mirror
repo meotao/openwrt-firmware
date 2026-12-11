@@ -1,0 +1,190 @@
+#!/bin/sh
+# [INPUT]: 读取 /etc/pkg-mirrors.list 并自动识别 APK (/etc/apk/repositories.d/distfeeds.list) 或 OPKG (/etc/opkg/distfeeds.conf)
+# [OUTPUT]: 并行测速候选镜像并原子重写软件源配置，写入 /var/run/pkg-mirror.state 与 syslog
+# [POS]: files/usr/sbin/ 的双模软件源智能择优工具（兼容 OpenWrt 25.12+ APK 与 24.10 OPKG）
+# [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
+
+set -eu
+
+MIRRORS_FILE="${PKG_MIRRORS_FILE:-/etc/pkg-mirrors.list}"
+APK_FEEDS="${PKG_APK_FEEDS:-/etc/apk/repositories.d/distfeeds.list}"
+OPKG_FEEDS="${PKG_OPKG_FEEDS:-/etc/opkg/distfeeds.conf}"
+STATE_FILE="${PKG_MIRROR_STATE:-/var/run/pkg-mirror.state}"
+STAMP_FILE="${PKG_MIRROR_STAMP:-/etc/pkg-mirror.selected}"
+LOCK_DIR="${PKG_MIRROR_LOCK:-/var/lock/pkg-select-mirror.lock}"
+
+DRY_RUN=0
+for arg in "$@"; do
+	case "$arg" in
+		--dry-run) DRY_RUN=1 ;;
+		--force) ;;
+		*)
+			echo "Usage: pkg-select-mirror [--dry-run] [--force]" >&2
+			exit 1
+			;;
+	esac
+done
+
+log_msg() {
+	echo "[pkg-mirror] $*"
+	command -v logger >/dev/null 2>&1 && logger -t pkg-mirror "$*" || true
+}
+
+if ! command -v curl >/dev/null 2>&1; then
+	log_msg "ERROR: curl 未安装，跳过自动选源"
+	exit 1
+fi
+
+if [ ! -f "$MIRRORS_FILE" ]; then
+	log_msg "ERROR: 缺少镜像池文件 $MIRRORS_FILE"
+	exit 1
+fi
+
+if [ -f "$APK_FEEDS" ]; then
+	MODE="apk"
+	FEEDS_FILE="$APK_FEEDS"
+elif [ -f "$OPKG_FEEDS" ]; then
+	MODE="opkg"
+	FEEDS_FILE="$OPKG_FEEDS"
+else
+	log_msg "ERROR: 未找到 APK ($APK_FEEDS) 或 OPKG ($OPKG_FEEDS) 配置文件"
+	exit 1
+fi
+FEEDS_ORIG="${PKG_FEEDS_ORIG:-${FEEDS_FILE}.orig}"
+
+mkdir -p "$(dirname "$LOCK_DIR")"
+if ! mkdir "$LOCK_DIR" 2>/dev/null; then
+	log_msg "已有选源任务正在运行，跳过"
+	exit 0
+fi
+
+TMP_DIR="$(mktemp -d)"
+trap 'rm -rf "$TMP_DIR" "$LOCK_DIR"' EXIT
+
+if [ ! -f "$FEEDS_ORIG" ]; then
+	if [ "$DRY_RUN" -eq 0 ]; then
+		cp "$FEEDS_FILE" "$FEEDS_ORIG"
+	else
+		FEEDS_ORIG="$FEEDS_FILE"
+	fi
+fi
+
+if [ "$MODE" = "apk" ]; then
+	PROBE_PATH="$(awk '
+		$0 ~ /^https?:\/\/[^[:space:]]+\/releases\// {
+			url = $1
+			sub(/^https?:\/\/[^\/]+(\/(openwrt|immortalwrt))?/, "", url)
+			print url
+			exit
+		}
+	' "$FEEDS_ORIG")"
+else
+	PROBE_PATH="$(awk '
+		$1 == "src/gz" && $3 ~ /\/releases\// {
+			url = $3
+			sub(/^https?:\/\/[^\/]+(\/(openwrt|immortalwrt))?/, "", url)
+			print url "/Packages.gz"
+			exit
+		}
+	' "$FEEDS_ORIG")"
+fi
+
+if [ -z "$PROBE_PATH" ]; then
+	log_msg "ERROR: 无法从 $FEEDS_ORIG 解析 /releases/ 探测路径 (mode=$MODE)"
+	exit 1
+fi
+
+idx=0
+while IFS= read -r mirror || [ -n "$mirror" ]; do
+	mirror="$(printf '%s' "$mirror" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"
+	case "$mirror" in
+		""|\#*) continue ;;
+		https://*|http://*) ;;
+		*) continue ;;
+	esac
+	mirror="${mirror%/}"
+	idx=$((idx + 1))
+	(
+		res="$(curl -fsSL --connect-timeout 3 --max-time 6 -o /dev/null \
+			-w '%{http_code} %{time_total} %{speed_download}' \
+			"${mirror}${PROBE_PATH}" 2>/dev/null || echo '000 99.999 0')"
+		printf '%s %s\n' "$res" "$mirror" > "${TMP_DIR}/probe_${idx}.out"
+	) &
+done < "$MIRRORS_FILE"
+
+wait
+
+BEST_LINE="$(awk '
+	$1 == "200" && ($2 + 0) > 0 {
+		t = $2 + 0
+		if (!found || t < best_t) {
+			found = 1
+			best_t = t
+			best_speed = $3
+			best_url = $4
+		}
+	}
+	END {
+		if (found) {
+			printf "%.3f %s %s\n", best_t, best_speed, best_url
+		}
+	}
+' "${TMP_DIR}"/probe_*.out 2>/dev/null || true)"
+
+if [ "$DRY_RUN" -eq 1 ]; then
+	echo "=== Mode: ${MODE} | Probe Path: ${PROBE_PATH} ==="
+	cat "${TMP_DIR}"/probe_*.out 2>/dev/null | sort -k1,1n -k2,2n || true
+fi
+
+if [ -z "$BEST_LINE" ]; then
+	log_msg "WARNING: 所有镜像源均不可达，保持当前 ${FEEDS_FILE} 不变"
+	exit 1
+fi
+
+BEST_TIME="$(printf '%s' "$BEST_LINE" | awk '{print $1}')"
+BEST_SPEED="$(printf '%s' "$BEST_LINE" | awk '{print $2}')"
+BEST_MIRROR="$(printf '%s' "$BEST_LINE" | awk '{print $3}')"
+
+if [ "$DRY_RUN" -eq 1 ]; then
+	echo ">>> 最佳镜像 (${MODE}): ${BEST_MIRROR} (time=${BEST_TIME}s, speed=${BEST_SPEED} B/s)"
+	exit 0
+fi
+
+TMP_FEEDS="${TMP_DIR}/feeds.new"
+if [ "$MODE" = "apk" ]; then
+	awk -v best="$BEST_MIRROR" '
+		/https?:\/\/[^[:space:]]+\/releases\// {
+			sub(/https?:\/\/[^\/]+(\/(openwrt|immortalwrt))?/, best)
+		}
+		{ print }
+	' "$FEEDS_ORIG" > "$TMP_FEEDS"
+else
+	awk -v best="$BEST_MIRROR" '
+		$1 == "src/gz" && $3 ~ /\/releases\// {
+			sub(/^https?:\/\/[^\/]+(\/(openwrt|immortalwrt))?/, best, $3)
+		}
+		{ print }
+	' "$FEEDS_ORIG" > "$TMP_FEEDS"
+fi
+
+if ! grep -qF "${BEST_MIRROR}/releases/" "$TMP_FEEDS"; then
+	log_msg "ERROR: 生成新 ${FEEDS_FILE} 校验失败，放弃写入"
+	exit 1
+fi
+
+mv "$TMP_FEEDS" "$FEEDS_FILE"
+chmod 0644 "$FEEDS_FILE"
+
+mkdir -p "$(dirname "$STATE_FILE")" "$(dirname "$STAMP_FILE")"
+cat > "$STATE_FILE" <<EOF
+mode=${MODE}
+mirror=${BEST_MIRROR}
+time_total=${BEST_TIME}
+speed_download=${BEST_SPEED}
+probe_path=${PROBE_PATH}
+updated_at=$(date -u +'%Y-%m-%dT%H:%M:%SZ')
+EOF
+touch "$STAMP_FILE"
+
+log_msg "已切换最快 ${MODE} 镜像源: ${BEST_MIRROR} (${BEST_TIME}s, ${BEST_SPEED} B/s)"
+exit 0
