@@ -96,6 +96,7 @@ FORBIDDEN_SYMBOLS=(
   "CONFIG_PACKAGE_adguardhome"
   "CONFIG_PACKAGE_luci-theme-argon"
   "CONFIG_PACKAGE_luci-app-argon-config"
+  "CONFIG_PACKAGE_luci-app-store"
   "CONFIG_RUBY_ENABLE_YJIT"
   "CONFIG_USE_LLVM_BUILD"
 )

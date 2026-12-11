@@ -18,7 +18,7 @@
   - 主用：自研 `meotao/opensurge-router` (`v0.1.1`)，含 `kmod-nft-tproxy`、`kmod-nf-conntrack-netlink`、`nftables-json`
   - 备份：`luci-app-openclash`（已剔除 `shadowsocks-rust` 依赖，首次开机默认与 OpenSurge 同为关闭态，运行时仅启动其一）
 - **网络加速**：`chenmozhijin/turboacc` **2026-04 编译通过锁版**（`LUCI=2846e3eb85258ac9783d34ee6dda3e8e0644555c`，`PACKAGE=a82479aaebb34c90134d66be2200a9dd50f469fb`）
-- **其他内置**：`dnsmasq-full`、OpenAppFilter (`OAF`)、`nlbwmon`、`vlmcsd`、`ttyd`（移入服务菜单）、`iStore`、`filemanager`、`autoreboot`
+- **其他内置**：`dnsmasq-full`、OpenAppFilter (`OAF`)、`nlbwmon`、`vlmcsd`、`ttyd`（移入服务菜单）、`filemanager`、`autoreboot`
 - **默认网络**：LAN IP `192.168.88.1`，无密码
 - **软件源加速**：内置 6 个实测可用中国大陆镜像（VSean、CERNET、USTC、NJU、PKU、SJTU）+ 官方源兜底；首次开机预置大陆源，WAN 联网后由 `96-opkg-mirror` 后台并行测速并自动切换最快 HTTP 200 源（随时可 SSH 执行 `opkg-select-mirror --dry-run` 或 `opkg-select-mirror --force`）
 
