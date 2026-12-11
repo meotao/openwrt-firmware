@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # [INPUT]: 依赖 scripts/versions.env 与环境变量 OPENSURGE_LOCAL_DIR / OPENSURGE_DEPLOY_KEY / OPENSURGE_REPO_TOKEN；参数为 <openwrt_dir>
-# [OUTPUT]: 向 <openwrt_dir>/package 集成 MaoFan 4 包、OpenSurge 符号链接与 OpenAppFilter
+# [OUTPUT]: 向 <openwrt_dir>/package 集成 MaoFan 4 包、OpenSurge 符号链接（支持 tag/branch/SHA）与 OpenAppFilter
 # [POS]: scripts/ 的第三方与自研包集成器，在 feeds update 之前执行
 # [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 
@@ -15,6 +15,17 @@ WORKSPACE_PARENT="$(dirname "${OPENWRT_DIR}")"
 
 TMP_WORK="$(mktemp -d)"
 trap 'rm -rf "${TMP_WORK}"' EXIT
+
+clone_ref() {
+  local repo_url="$1"
+  local ref="$2"
+  local dest="$3"
+  shift 3
+  mkdir -p "${dest}"
+  git -C "${dest}" init --quiet
+  git -C "${dest}" "$@" fetch --quiet --depth=1 "${repo_url}" "${ref}"
+  git -C "${dest}" checkout --quiet --detach FETCH_HEAD
+}
 
 echo "=== 1. 整合 MaoFan 主题与仪表盘 (${MAOFAN_TAG}) ==="
 MAOFAN_CLONE="${TMP_WORK}/luci-theme-maofan"
@@ -50,15 +61,14 @@ elif [ -n "${OPENSURGE_DEPLOY_KEY:-}" ]; then
   OPENSURGE_SSH_URL="git@github.com:${OPENSURGE_REPO#https://github.com/}.git"
   echo ">>> 使用单仓只读 Deploy Key 拉取 ${OPENSURGE_SSH_URL} (${OPENSURGE_REF})"
   GIT_SSH_COMMAND="ssh -i ${KEY_FILE} -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile=${KNOWN_HOSTS}" \
-    git clone --depth=1 --branch "${OPENSURGE_REF}" "${OPENSURGE_SSH_URL}" "${OPENSURGE_STAGE}"
+    clone_ref "${OPENSURGE_SSH_URL}" "${OPENSURGE_REF}" "${OPENSURGE_STAGE}"
 else
   GIT_AUTH_ARGS=()
   if [ -n "${OPENSURGE_REPO_TOKEN:-}" ]; then
     AUTH_B64="$(printf 'x-access-token:%s' "${OPENSURGE_REPO_TOKEN}" | base64 | tr -d '\n')"
     GIT_AUTH_ARGS=(-c "http.https://github.com/.extraheader=AUTHORIZATION: basic ${AUTH_B64}")
   fi
-  if ! git "${GIT_AUTH_ARGS[@]}" clone --depth=1 --branch "${OPENSURGE_REF}" \
-    "${OPENSURGE_REPO}.git" "${OPENSURGE_STAGE}"; then
+  if ! clone_ref "${OPENSURGE_REPO}.git" "${OPENSURGE_REF}" "${OPENSURGE_STAGE}" "${GIT_AUTH_ARGS[@]}"; then
     echo "ERROR: 拉取 ${OPENSURGE_REPO} (${OPENSURGE_REF}) 失败。请配置 OPENSURGE_DEPLOY_KEY / OPENSURGE_REPO_TOKEN 或临时公开源仓。" >&2
     exit 1
   fi
