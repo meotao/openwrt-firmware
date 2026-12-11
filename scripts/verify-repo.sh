@@ -20,7 +20,7 @@ done
 python3 -m py_compile scripts/patch-ttyd-menu.py
 echo "✓ 语法检查通过"
 
-echo "=== [2/6] GitHub Actions YAML 解析检查 ==="
+echo "=== [2/6] GitHub Actions YAML 与自动 Release 门禁检查 ==="
 python3 - <<'PY'
 from pathlib import Path
 import sys
@@ -37,7 +37,20 @@ else:
     for wf in Path(".github/workflows").glob("*.yml"):
         data = yaml.safe_load(wf.read_text(encoding="utf-8"))
         assert isinstance(data, dict) and "jobs" in data, f"{wf}: 无效 workflow 结构"
-print("✓ workflow 校验通过")
+
+build_wf = Path(".github/workflows/build-firmware.yml").read_text(encoding="utf-8")
+for bad in (
+    "github.event.inputs.publish_release == true",
+    "github.event.inputs.enable_ssh == true",
+):
+    assert bad not in build_wf, f"build-firmware.yml 禁止字符串与布尔值比较陷阱: {bad}"
+for required in (
+    "inputs.publish_release != false",
+    "softprops/action-gh-release",
+    "fail_on_unmatched_files: true",
+):
+    assert required in build_wf, f"build-firmware.yml 缺少自动发布 Release 必要配置: {required}"
+print("✓ workflow 与自动 Release 门禁校验通过")
 PY
 
 echo "=== [3/6] 已删除包残留门禁（quickstart / adguardhome / argon） ==="
