@@ -228,10 +228,10 @@ jobs:
 
       - name: 生成 Release 元信息
         id: tag
-        if: ${{ inputs.publish_release }}
+        if: ${{ inputs.publish_release != false }}
         run: |
           source scripts/versions.env
-          echo "release_tag=25.12-${{ matrix.tag_prefix }}-$(date +'%Y%m%d-%H%M')" >> "$GITHUB_OUTPUT"
+          echo "release_tag=25.12-${{ matrix.tag_prefix }}-$(date +'%Y%m%d-%H%M')-r${{ github.run_number }}" >> "$GITHUB_OUTPUT"
           echo "release_date=$(date +'%Y-%m-%d %H:%M')" >> "$GITHUB_OUTPUT"
           echo "immortalwrt_commit=${IMMORTALWRT_COMMIT:0:7}" >> "$GITHUB_OUTPUT"
           echo "maofan_tag=${MAOFAN_TAG}" >> "$GITHUB_OUTPUT"
@@ -240,12 +240,14 @@ jobs:
 
       - name: 发布 GitHub Release
         uses: softprops/action-gh-release@v2.3.2
-        if: ${{ inputs.publish_release }}
+        if: ${{ inputs.publish_release != false }}
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           tag_name: ${{ steps.tag.outputs.release_tag }}
+          target_commitish: ${{ github.sha }}
           name: "25.12 ${{ matrix.label }} (${{ steps.tag.outputs.release_date }})"
+          fail_on_unmatched_files: true
           body: |
             ## ImmortalWrt 25.12.1 (APK / Linux 6.12) + OpenSurge + MaoFan + TurboACC (${{ matrix.label }})
             - **源码**: BeeconMini/immortalwrt `25.12.1` (`${{ steps.tag.outputs.immortalwrt_commit }}`) | 内核 6.12.94 | 包管理器 `apk`
@@ -255,4 +257,5 @@ jobs:
             - **默认 IPv6**: Aethersailor 方案 A（不滤 AAAA / WAN 自动 PD / LAN 纯 SLAAC 且不通告 IPv6 DNS）
             - **软件源**: 内置 6 个实测中国大陆镜像 + 官方源兜底，WAN 上线自动并行测速择优（支持手动 `pkg-select-mirror`）
             - **默认 IP**: `${{ steps.tag.outputs.default_lan_ip }}` | 用户名: `root` | 密码: 无
+            - **构建记录**: [Run #${{ github.run_number }}](https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }})
           files: firmware/${{ matrix.device }}/*
