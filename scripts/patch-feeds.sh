@@ -14,9 +14,6 @@ OPENWRT_DIR="$(cd "${1:?Usage: patch-feeds.sh <openwrt_dir>}" && pwd)"
 cd "${OPENWRT_DIR}"
 
 echo "=== 1. 更新 feeds ==="
-if ! grep -q "istore" feeds.conf.default; then
-  echo "src-git istore ${ISTORE_FEED_URL}" >> feeds.conf.default
-fi
 ./scripts/feeds update -a
 
 echo "=== Patch A: Rust download-ci-llvm=false ==="

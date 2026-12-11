@@ -53,12 +53,12 @@ for required in (
 print("✓ workflow 与自动 Release 门禁校验通过")
 PY
 
-echo "=== [3/6] 已删除包残留门禁（quickstart / adguardhome / argon） ==="
-if grep -rnE 'CONFIG_PACKAGE_(quickstart|luci-app-quickstart|luci-i18n-quickstart|luci-app-adguardhome|adguardhome|luci-theme-argon|luci-app-argon-config).*(=y)' configs/; then
+echo "=== [3/6] 已删除包残留门禁（quickstart / adguardhome / argon / istore） ==="
+if grep -rnE 'CONFIG_PACKAGE_(quickstart|luci-app-quickstart|luci-i18n-quickstart|luci-app-adguardhome|adguardhome|luci-theme-argon|luci-app-argon-config|luci-app-store).*(=y)' configs/; then
   echo "ERROR: configs/ 中残留已删除包启用项" >&2
   exit 1
 fi
-if grep -rnE 'luci-theme-argon|luci-app-argon-config|luci-app-adguardhome|luci-app-quickstart|nas-packages' scripts/ .github/workflows/ files/ | grep -vE 'verify-repo\.sh|assemble-config\.sh'; then
+if grep -rnE 'luci-theme-argon|luci-app-argon-config|luci-app-adguardhome|luci-app-quickstart|luci-app-store|nas-packages|linkease/istore' scripts/ .github/workflows/ files/ | grep -vE 'verify-repo\.sh|assemble-config\.sh'; then
   echo "ERROR: 脚本或工作流中残留已删除包引用" >&2
   exit 1
 fi
