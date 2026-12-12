@@ -129,6 +129,30 @@ for coexist_rule in \
     exit 1
   }
 done
+for oc_rule in \
+  "enable='0'" \
+  "en_mode='fake-ip'" \
+  "china_ip_route='1'" \
+  "ipv6_enable='1'" \
+  "fakeip_range6='2001:2::1/64'" \
+  "china_ip6_route='1'" \
+  "geo_auto_update='1'" \
+  "chnr_auto_update='1'" \
+  "github_address_mod='https://testingcf.jsdelivr.net/'" \
+  "enable_custom_dns='1'" \
+  "append_wan_dns='1'" \
+  "store_fakeip='1'" \
+  "custom_fakeip_filter='1'" \
+  "enable_tcp_concurrent='1'" \
+  "enable_unified_delay='1'" \
+  "enable_geoip_dat='1'" \
+  "enable_meta_sniffer='1'" \
+  "enable_meta_sniffer_custom='1'"; do
+  grep -qF "${oc_rule}" files/etc/uci-defaults/95-openclash-aethersailor || {
+    echo "ERROR: 95-openclash-aethersailor 缺少关键项: ${oc_rule}" >&2
+    exit 1
+  }
+done
 grep -q 'stratum' files/etc/hotplug.d/ntp/96-pkg-mirror || {
   echo "ERROR: files/etc/hotplug.d/ntp/96-pkg-mirror 缺少 stratum 触发逻辑" >&2
   exit 1
