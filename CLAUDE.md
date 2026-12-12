@@ -1,5 +1,5 @@
 project: openwrt-firmware - 基于 ImmortalWrt 25.12.1 (Linux 6.12.94 / APK) 的多机型 OpenWrt 固件构建工程，集成 MaoFan 主题、OpenSurge + OpenClash 共存与 Linux 6.12 锁版 TurboACC
-stack: ImmortalWrt 25.12.1 (974af2e) + Linux 6.12.94 + APK + GitHub Actions + Bash + Python 3 + OpenWrt Kconfig + MaoFan v1.2.0 + OpenSurge v0.2.0 + bmgsw v1.1.0
+stack: ImmortalWrt 25.12.1 (974af2e) + Linux 6.12.94 + APK + GitHub Actions + Bash + Python 3 + OpenWrt Kconfig + MaoFan v1.2.0 + OpenSurge v0.2.2 + bmgsw v1.1.0
 directory:
   .github/: GitHub Actions 工作流编排（1 个子目录：workflows/）
   configs/: 正交三层 OpenWrt Kconfig 配置（3 个子目录：common/、platforms/、devices/）
