@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """
-[INPUT]: 接收单个参数 <maofan-data 包目录>，读取其 Makefile、init.d/maofan-collector、snapshot.uc 与 collector.uc
-[OUTPUT]: 修复 maofan-collector 0755 权限；优化 snapshot.uc conntrack 9s 缓存与 nlbw accounting 15s 缓存；在 snapshot.uc 与 collector.uc 清洗 MTK PPE 32 位流量计数下溢
-[POS]: scripts/ 的 MaoFan 性能、统计清洗与权限修补工具，由 scripts/integrate-packages.sh 调用
+[INPUT]: 接收单个参数 <package/maofan 根目录>，读取 maofan-data（Makefile/maofan-collector/snapshot.uc/collector.uc）与 luci-app-maofan（dashboard.js）
+[OUTPUT]: 修复 maofan-collector 0755 权限；优化 snapshot.uc conntrack 9s + accounting 15s 缓存；双端清洗 MTK PPE 32 位流量计数下溢；将 dashboard.js 首页轮询调为 6000ms
+[POS]: scripts/ 的 MaoFan 性能、统计清洗、轮询与权限修补工具，由 scripts/integrate-packages.sh 调用
 [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 """
 
@@ -136,6 +136,9 @@ OLD_COLLECTOR_ACCOUNTING_BLOCK = """\tlet totals = {};
 \t}
 \treturn totals;"""
 
+OLD_DASHBOARD_POLL = "schedule(myEpoch !== settingsEpoch ? 80 : 3000);"
+NEW_DASHBOARD_POLL = "schedule(myEpoch !== settingsEpoch ? 80 : 6000);"
+
 NEW_COLLECTOR_ACCOUNTING_BLOCK = """\tlet totals = {};
 \tconst U32_WRAP = 4294967296;
 \tconst clean_u32 = (bytes, pkts) => {
@@ -157,6 +160,9 @@ NEW_COLLECTOR_ACCOUNTING_BLOCK = """\tlet totals = {};
 \t\ttotals[mac].tx += clean_u32(row[cols.tx_bytes], row[cols.tx_pkts]);
 \t}
 \treturn totals;"""
+
+OLD_DASHBOARD_POLL = "schedule(myEpoch !== settingsEpoch ? 80 : 3000);"
+NEW_DASHBOARD_POLL = "schedule(myEpoch !== settingsEpoch ? 80 : 6000);"
 
 
 def patch_collector_permissions(pkg_dir: Path) -> None:
@@ -228,16 +234,36 @@ def patch_collector_accounting(pkg_dir: Path) -> None:
         print(f"  [collector] patched u32 wrap sanitizer: {col}")
 
 
+def patch_dashboard_poll(app_dir: Path) -> None:
+    dashboards = list(app_dir.rglob("dashboard.js"))
+    if not dashboards:
+        raise SystemExit(f"ERROR: 未在 {app_dir} 中找到 dashboard.js")
+    for dash in dashboards:
+        text = dash.read_text(encoding="utf-8")
+        if NEW_DASHBOARD_POLL in text:
+            print(f"  [dashboard] poll interval already 6000ms: {dash}")
+            continue
+        if OLD_DASHBOARD_POLL not in text:
+            raise SystemExit(f"ERROR: {dash} 未命中预期 3000ms 轮询锚点，拒绝静默跳过")
+        dash.write_text(text.replace(OLD_DASHBOARD_POLL, NEW_DASHBOARD_POLL, 1), encoding="utf-8")
+        print(f"  [dashboard] patched poll interval 3000ms -> 6000ms: {dash}")
+
+
 def main() -> None:
     if len(sys.argv) != 2 or not os.path.isdir(sys.argv[1]):
-        print("Usage: patch-maofan.py <maofan-data-pkg-dir>", file=sys.stderr)
+        print("Usage: patch-maofan.py <maofan-packages-dir>", file=sys.stderr)
         sys.exit(1)
-    pkg_dir = Path(sys.argv[1])
-    print(f"Patching MaoFan package: {pkg_dir}")
-    patch_collector_permissions(pkg_dir)
-    patch_snapshot_conntrack(pkg_dir)
-    patch_collector_accounting(pkg_dir)
-    print("✓ MaoFan 权限、缓存与 32 位回绕清洗补丁完成")
+    root_dir = Path(sys.argv[1])
+    data_dir = root_dir / "maofan-data"
+    app_dir = root_dir / "luci-app-maofan"
+    if not data_dir.is_dir() or not app_dir.is_dir():
+        raise SystemExit(f"ERROR: {root_dir} 下缺少 maofan-data 或 luci-app-maofan 目录")
+    print(f"Patching MaoFan packages: {root_dir}")
+    patch_collector_permissions(data_dir)
+    patch_snapshot_conntrack(data_dir)
+    patch_collector_accounting(data_dir)
+    patch_dashboard_poll(app_dir)
+    print("✓ MaoFan 权限、缓存、32 位回绕清洗与 6000ms 轮询补丁完成")
 
 
 if __name__ == "__main__":

@@ -251,7 +251,7 @@ jobs:
           body: |
             ## ImmortalWrt 25.12.1 (APK / Linux 6.12) + OpenSurge v0.2.0 + MaoFan + TurboACC (${{ matrix.label }})
             - **源码**: BeeconMini/immortalwrt `25.12.1` (`${{ steps.tag.outputs.immortalwrt_commit }}`) | 内核 6.12.94 | 包管理器 `apk`
-            - **主题**: MaoFan `${{ steps.tag.outputs.maofan_tag }}`（默认激活，内置采集器权限、conntrack 9s + accounting 15s 缓存与 MTK PPE 32 位流量回绕清洗）
+            - **主题**: MaoFan `${{ steps.tag.outputs.maofan_tag }}`（默认激活，内置采集器权限、conntrack 9s + accounting 15s 缓存、6000ms 轮询与 MTK PPE 32 位流量回绕清洗）
             - **代理**: OpenSurge Router `v0.2.0` (`${{ steps.tag.outputs.opensurge_ref }}`，预集成 4 份 Geodata + Cats-Team 广告规则，NTP 校时自动刷新时间戳) + OpenClash（备份共存，默认禁用）
             - **加速**: TurboACC Linux 6.12 锁版（软/硬 Flow Offload + Fullcone NAT + BBR，SFE=${{ github.event.inputs.enable_sfe || 'false' }}）
             - **系统调优**: `net.core.rmem_max=2MB`、`rpcd` 超时 90s、关闭 `dnsmasq` `dns_redirect` 防 TPROXY 撞车、NTP 校时触发软件源测速、清理失效 feed、无 Wi-Fi 机型剥离 `wpad`

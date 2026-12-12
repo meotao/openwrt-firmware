@@ -5,7 +5,7 @@ members:
   versions.env: 全仓库唯一版本锚点、OpenSurge 预置资产 URL 与分平台 Kernel Vermagic 清单
   integrate-turboacc.sh: 按 KERNEL_PATCHVER 集成锁定提交版 TurboACC，修正内核配置宏并清理 fullconenat 冲突包
   integrate-packages.sh: 集成 MaoFan v1.2.0 四包（并调用 patch-maofan.py）与通过只读 Deploy Key/Token/本地目录接入 OpenSurge v0.2.0
-  patch-maofan.py: 修复 maofan-collector 0755 权限；优化 snapshot.uc conntrack 9s 缓存与 nlbw accounting 15s 缓存；在 snapshot.uc 与 collector.uc 清洗 MTK PPE 32 位流量计数下溢
+  patch-maofan.py: 修复 maofan-collector 0755 权限；优化 snapshot.uc conntrack 9s + accounting 15s 缓存；双端清洗 MTK PPE 32 位流量计数下溢；将 dashboard.js 轮询调为 6000ms
   fetch-opensurge-assets.sh: 下载并校验 4 份 OpenSurge Geodata 与默认广告规则，按 0700/0600 注入根文件系统覆盖层
   patch-feeds.sh: 更新 feeds、修补 Rust/OpenClash/libxcrypt/sbwml golang/ttyd 后执行 feeds install
   patch-ttyd-menu.py: 原地修改 luci-app-ttyd 菜单定义，将入口从 system 迁至 services

@@ -40,7 +40,7 @@ for pkg in luci-theme-maofan luci-app-maofan maofan-data maofan-stun; do
   fi
   cp -a "${MAOFAN_CLONE}/packages/${pkg}" "${OPENWRT_DIR}/package/maofan/${pkg}"
 done
-python3 "${SCRIPT_DIR}/patch-maofan.py" "${OPENWRT_DIR}/package/maofan/maofan-data"
+python3 "${SCRIPT_DIR}/patch-maofan.py" "${OPENWRT_DIR}/package/maofan"
 echo "✓ MaoFan 4 包就位并完成权限/性能修补 (luci-theme-maofan / luci-app-maofan / maofan-data / maofan-stun)"
 
 echo "=== 2. 整合自研 OpenSurge (${OPENSURGE_REF}) ==="

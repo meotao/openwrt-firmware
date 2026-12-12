@@ -13,7 +13,7 @@
 ## 核心软件栈
 
 - **源码基线**：`BeeconMini/immortalwrt` `25.12.1` (`974af2e`，Linux `6.12.94` / `apk`)
-- **默认主题**：`huladabang/luci-theme-maofan` (`v1.2.0`，原生兼容 25.12+ APK)，首次开机自动激活，构建期修补 `maofan-collector` 权限、`snapshot.uc` conntrack 9s + accounting 15s 缓存，以及 `snapshot.uc`/`collector.uc` 的 MTK PPE 32 位流量计数下溢清洗
+- **默认主题**：`huladabang/luci-theme-maofan` (`v1.2.0`，原生兼容 25.12+ APK)，首次开机自动激活，构建期修补 `maofan-collector` 权限、`snapshot.uc` conntrack 9s + accounting 15s 缓存、`dashboard.js` 6000ms 轮询，以及 `snapshot.uc`/`collector.uc` 的 MTK PPE 32 位流量计数下溢清洗
 - **双代理共存（二选一启停）**：
   - 主用：自研 `meotao/opensurge-router` `v0.2.0` (`5557da66`)，含 `kmod-nft-tproxy`、`kmod-nf-conntrack-netlink`、`nftables-json`，构建期预集成 4 份 Geodata（`geoip.metadb`、`ASN.mmdb`、`GeoIP.dat`、`GeoSite.dat`，首次 NTP 校时自动刷新 mtime）与 Cats-Team 广告规则（`cats_adrules.mrs`）
   - 备份：`luci-app-openclash` (`0.47.075`)，默认禁用

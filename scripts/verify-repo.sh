@@ -140,7 +140,8 @@ grep -q '.geodata-needs-touch' files/etc/hotplug.d/ntp/97-opensurge-geodata-mtim
 for maofan_rule in \
   "maofan-ct-cache.json" \
   "maofan-acct-cache.json" \
-  "U32_WRAP = 4294967296"; do
+  "U32_WRAP = 4294967296" \
+  "schedule(myEpoch !== settingsEpoch ? 80 : 6000);"; do
   grep -qF "${maofan_rule}" scripts/patch-maofan.py || {
     echo "ERROR: scripts/patch-maofan.py 缺少关键补丁项: ${maofan_rule}" >&2
     exit 1
