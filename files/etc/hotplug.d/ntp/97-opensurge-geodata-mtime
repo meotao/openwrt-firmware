@@ -1,0 +1,28 @@
+#!/bin/sh
+# [INPUT]: 由 ntpd hotplug 触发，读取环境变量 ACTION 及 /etc/opensurge/.geodata-needs-touch 标记
+# [OUTPUT]: 首次 NTP 校时后一次性校准固件预置 4 份 Geodata 的 mtime，消除可复现构建旧时间戳误报
+# [POS]: files/etc/hotplug.d/ntp/ 的 OpenSurge 预置 Geodata 时间戳校准触发器
+# [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
+
+case "${ACTION:-}" in
+	stratum|step) ;;
+	*) exit 0 ;;
+esac
+
+MARKER="/etc/opensurge/.geodata-needs-touch"
+[ -f "$MARKER" ] || exit 0
+
+# 仅在系统时钟已校至有效现代时间（>= 2026-07-26 UTC）后执行，避免再次写入旧时间
+NOW_TS="$(date +%s 2>/dev/null || echo 0)"
+[ "$NOW_TS" -ge 1785000000 ] || exit 0
+
+for f in \
+	/etc/opensurge/state/geodata/geoip.metadb \
+	/etc/opensurge/state/geodata/ASN.mmdb \
+	/etc/opensurge/state/geodata/GeoIP.dat \
+	/etc/opensurge/state/geodata/GeoSite.dat; do
+	[ -f "$f" ] && touch "$f" 2>/dev/null || true
+done
+
+rm -f "$MARKER"
+exit 0

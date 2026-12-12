@@ -59,6 +59,8 @@ install -m 0755 "${REPO_ROOT}/files/etc/hotplug.d/iface/96-pkg-mirror" \
   package/base-files/files/etc/hotplug.d/iface/96-pkg-mirror
 install -m 0755 "${REPO_ROOT}/files/etc/hotplug.d/ntp/96-pkg-mirror" \
   package/base-files/files/etc/hotplug.d/ntp/96-pkg-mirror
+install -m 0755 "${REPO_ROOT}/files/etc/hotplug.d/ntp/97-opensurge-geodata-mtime" \
+  package/base-files/files/etc/hotplug.d/ntp/97-opensurge-geodata-mtime
 install -m 0755 "${REPO_ROOT}/files/usr/sbin/pkg-select-mirror" \
   package/base-files/files/usr/sbin/pkg-select-mirror
 

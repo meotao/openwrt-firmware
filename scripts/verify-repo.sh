@@ -120,7 +120,10 @@ grep -q '^net\.core\.rmem_max=2097152$' files/etc/sysctl.d/99-router-tuning.conf
 for coexist_rule in \
   "sfe_flow='0'" \
   "hw_flow='1'" \
-  "/etc/init.d/openclash disable"; do
+  "/etc/init.d/openclash disable" \
+  "rpcd.@rpcd[0].timeout='90'" \
+  "dhcp.@dnsmasq[0].dns_redirect='0'" \
+  ".geodata-needs-touch"; do
   grep -qF "${coexist_rule}" files/etc/uci-defaults/94-proxy-coexistence || {
     echo "ERROR: 94-proxy-coexistence 缺少关键项: ${coexist_rule}" >&2
     exit 1
@@ -130,6 +133,19 @@ grep -q 'stratum' files/etc/hotplug.d/ntp/96-pkg-mirror || {
   echo "ERROR: files/etc/hotplug.d/ntp/96-pkg-mirror 缺少 stratum 触发逻辑" >&2
   exit 1
 }
+grep -q '.geodata-needs-touch' files/etc/hotplug.d/ntp/97-opensurge-geodata-mtime || {
+  echo "ERROR: files/etc/hotplug.d/ntp/97-opensurge-geodata-mtime 缺少预置时间戳标记检查" >&2
+  exit 1
+}
+for maofan_rule in \
+  "maofan-ct-cache.json" \
+  "maofan-acct-cache.json" \
+  "U32_WRAP = 4294967296"; do
+  grep -qF "${maofan_rule}" scripts/patch-maofan.py || {
+    echo "ERROR: scripts/patch-maofan.py 缺少关键补丁项: ${maofan_rule}" >&2
+    exit 1
+  }
+done
 for dead_feed in beeconmini_apps video; do
   grep -q "${dead_feed}" files/etc/uci-defaults/93-pkg-mirror || {
     echo "ERROR: 93-pkg-mirror 缺少失效 feed 清理项: ${dead_feed}" >&2

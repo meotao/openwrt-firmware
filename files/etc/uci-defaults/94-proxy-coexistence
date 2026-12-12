@@ -1,6 +1,6 @@
 #!/bin/sh
-# [INPUT]: 依赖 turboacc、openclash、opensurge 初始配置与预置数据目录
-# [OUTPUT]: 固化方案 2 TurboACC（硬件加速+BBR+FullCone，禁 SFE）、禁用 OpenClash 开机自启并校准 OpenSurge 预置数据权限
+# [INPUT]: 依赖 turboacc、openclash、opensurge、rpcd、dhcp 初始配置与预置数据目录
+# [OUTPUT]: 固化方案 2 TurboACC、禁用 OpenClash 自启、调高 rpcd 超时至 90s、关闭 dnsmasq DNS 劫持并校准 OpenSurge 预置资产权限与时间戳标记
 # [POS]: files/etc/uci-defaults/ 的透明代理共存与预置资产权限初始化钩子
 # [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 
@@ -36,5 +36,21 @@ for f in \
 	/etc/opensurge/ads/builtin/cats_adrules.mrs; do
 	[ -f "$f" ] && chmod 0600 "$f"
 done
+if [ -d /etc/opensurge/state/geodata ]; then
+	: > /etc/opensurge/.geodata-needs-touch
+	chmod 0600 /etc/opensurge/.geodata-needs-touch
+fi
+
+# 4. FW-12: 提高 rpcd 默认超时至 90s，防止 OpenSurge 导入/应用与 MaoFan 升级等长耗时 RPC 被 30s 误杀
+if uci -q get rpcd.@rpcd[0] >/dev/null 2>&1; then
+	uci set rpcd.@rpcd[0].timeout='90'
+	uci commit rpcd
+fi
+
+# 5. FW-13: 关闭 dnsmasq 默认 DNS 劫持（table inet dnsmasq / DNSMASQ HIJACK），避免与 OpenSurge TPROXY 撞车
+if uci -q get dhcp.@dnsmasq[0] >/dev/null 2>&1; then
+	uci set dhcp.@dnsmasq[0].dns_redirect='0'
+	uci commit dhcp
+fi
 
 exit 0

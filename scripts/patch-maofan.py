@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """
-[INPUT]: 接收单个参数 <maofan-data 包目录>，读取其 Makefile、init.d/maofan-collector 与 snapshot.uc
-[OUTPUT]: 修复 maofan-collector 0755 可执行权限，并优化 snapshot.uc conntrack 统计循环（去正则/expand_ipv6 + 9s 缓存）
-[POS]: scripts/ 的 MaoFan 性能与权限修补工具，由 scripts/integrate-packages.sh 调用
+[INPUT]: 接收单个参数 <maofan-data 包目录>，读取其 Makefile、init.d/maofan-collector、snapshot.uc 与 collector.uc
+[OUTPUT]: 修复 maofan-collector 0755 权限；优化 snapshot.uc conntrack 9s 缓存与 nlbw accounting 15s 缓存；在 snapshot.uc 与 collector.uc 清洗 MTK PPE 32 位流量计数下溢
+[POS]: scripts/ 的 MaoFan 性能、统计清洗与权限修补工具，由 scripts/integrate-packages.sh 调用
 [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 """
 
@@ -69,6 +69,95 @@ if (type(ct_cache?.ts) == 'int' && (now - ct_cache.ts) >= 0 && (now - ct_cache.t
 \t}
 }"""
 
+OLD_SNAPSHOT_ACCOUNTING_BLOCK = """let usage = parse(command('/usr/libexec/maofan-run accounting 2>/dev/null'));
+let totals = {};
+if (type(usage?.columns) == 'array') {
+\tlet cols = {};
+\tfor (let i, k in usage.columns)
+\t\tcols[k] = +i;
+\tfor (let row in usage.data ?? []) {
+\t\tlet mac = lc(row[cols.mac] ?? '');
+\t\tif (!mac || mac == '00:00:00:00:00:00')
+\t\t\tcontinue;
+\t\tif (!totals[mac])
+\t\t\ttotals[mac] = { rx: 0, tx: 0 };
+\t\ttotals[mac].rx += +row[cols.rx_bytes] || 0;
+\t\ttotals[mac].tx += +row[cols.tx_bytes] || 0;
+\t}
+}"""
+
+NEW_SNAPSHOT_ACCOUNTING_BLOCK = """let usage = null;
+let totals = {};
+let acct_cache_path = '/tmp/maofan-acct-cache.json';
+let acct_cache = parse(fs.readfile(acct_cache_path));
+if (type(acct_cache?.ts) == 'int' && (now - acct_cache.ts) >= 0 && (now - acct_cache.ts) < 15 && type(acct_cache.totals) == 'object') {
+\tusage = acct_cache.ok ? true : null;
+\ttotals = acct_cache.totals;
+} else {
+\tusage = parse(command('/usr/libexec/maofan-run accounting 2>/dev/null'));
+\tif (type(usage?.columns) == 'array') {
+\t\tlet cols = {};
+\t\tfor (let i, k in usage.columns)
+\t\t\tcols[k] = +i;
+\t\tconst U32_WRAP = 4294967296;
+\t\tconst clean_u32 = (bytes, pkts) => {
+\t\t\tlet b = +bytes || 0, p = +pkts || 0;
+\t\t\tif (p >= U32_WRAP && b >= U32_WRAP && b < p * 40) {
+\t\t\t\tlet w = int(p / U32_WRAP);
+\t\t\t\tb -= w * U32_WRAP;
+\t\t\t\tif (b < 0) b = b % U32_WRAP;
+\t\t\t}
+\t\t\treturn b > 0 ? b : 0;
+\t\t};
+\t\tfor (let row in usage.data ?? []) {
+\t\t\tlet mac = lc(row[cols.mac] ?? '');
+\t\t\tif (!mac || mac == '00:00:00:00:00:00')
+\t\t\t\tcontinue;
+\t\t\tif (!totals[mac])
+\t\t\t\ttotals[mac] = { rx: 0, tx: 0 };
+\t\t\ttotals[mac].rx += clean_u32(row[cols.rx_bytes], row[cols.rx_pkts]);
+\t\t\ttotals[mac].tx += clean_u32(row[cols.tx_bytes], row[cols.tx_pkts]);
+\t\t}
+\t}
+\tlet tmp_acct = acct_cache_path + '.tmp';
+\tfs.writefile(tmp_acct, sprintf('%J', { ts: now, ok: usage != null, totals }));
+\tfs.rename(tmp_acct, acct_cache_path);
+}"""
+
+OLD_COLLECTOR_ACCOUNTING_BLOCK = """\tlet totals = {};
+\tfor (let row in usage.data ?? []) {
+\t\tlet mac = lc(row[cols.mac] ?? '');
+\t\tif (!mac || mac == '00:00:00:00:00:00')
+\t\t\tcontinue;
+\t\tif (!totals[mac])
+\t\t\ttotals[mac] = { rx: 0, tx: 0 };
+\t\ttotals[mac].rx += +row[cols.rx_bytes] || 0;
+\t\ttotals[mac].tx += +row[cols.tx_bytes] || 0;
+\t}
+\treturn totals;"""
+
+NEW_COLLECTOR_ACCOUNTING_BLOCK = """\tlet totals = {};
+\tconst U32_WRAP = 4294967296;
+\tconst clean_u32 = (bytes, pkts) => {
+\t\tlet b = +bytes || 0, p = +pkts || 0;
+\t\tif (p >= U32_WRAP && b >= U32_WRAP && b < p * 40) {
+\t\t\tlet w = int(p / U32_WRAP);
+\t\t\tb -= w * U32_WRAP;
+\t\t\tif (b < 0) b = b % U32_WRAP;
+\t\t}
+\t\treturn b > 0 ? b : 0;
+\t};
+\tfor (let row in usage.data ?? []) {
+\t\tlet mac = lc(row[cols.mac] ?? '');
+\t\tif (!mac || mac == '00:00:00:00:00:00')
+\t\t\tcontinue;
+\t\tif (!totals[mac])
+\t\t\ttotals[mac] = { rx: 0, tx: 0 };
+\t\ttotals[mac].rx += clean_u32(row[cols.rx_bytes], row[cols.rx_pkts]);
+\t\ttotals[mac].tx += clean_u32(row[cols.tx_bytes], row[cols.tx_pkts]);
+\t}
+\treturn totals;"""
+
 
 def patch_collector_permissions(pkg_dir: Path) -> None:
     init_files = list(pkg_dir.rglob("maofan-collector"))
@@ -101,13 +190,42 @@ def patch_snapshot_conntrack(pkg_dir: Path) -> None:
         raise SystemExit(f"ERROR: 未在 {pkg_dir} 中找到 snapshot.uc")
     for snap in snapshots:
         text = snap.read_text(encoding="utf-8")
+        changed = False
         if NEW_CONNTRACK_BLOCK in text:
-            print(f"  [snapshot] already patched: {snap}")
-            continue
-        if OLD_CONNTRACK_BLOCK not in text:
+            print(f"  [snapshot] conntrack already patched: {snap}")
+        elif OLD_CONNTRACK_BLOCK in text:
+            text = text.replace(OLD_CONNTRACK_BLOCK, NEW_CONNTRACK_BLOCK, 1)
+            changed = True
+            print(f"  [snapshot] patched conntrack fast-path + 9s cache: {snap}")
+        else:
             raise SystemExit(f"ERROR: {snap} 未命中预期 nf_conntrack 锚点，拒绝静默跳过")
-        snap.write_text(text.replace(OLD_CONNTRACK_BLOCK, NEW_CONNTRACK_BLOCK, 1), encoding="utf-8")
-        print(f"  [snapshot] patched conntrack fast-path + 9s cache: {snap}")
+
+        if NEW_SNAPSHOT_ACCOUNTING_BLOCK in text:
+            print(f"  [snapshot] accounting already patched: {snap}")
+        elif OLD_SNAPSHOT_ACCOUNTING_BLOCK in text:
+            text = text.replace(OLD_SNAPSHOT_ACCOUNTING_BLOCK, NEW_SNAPSHOT_ACCOUNTING_BLOCK, 1)
+            changed = True
+            print(f"  [snapshot] patched accounting 15s cache + u32 wrap sanitizer: {snap}")
+        else:
+            raise SystemExit(f"ERROR: {snap} 未命中预期 accounting 锚点，拒绝静默跳过")
+
+        if changed:
+            snap.write_text(text, encoding="utf-8")
+
+
+def patch_collector_accounting(pkg_dir: Path) -> None:
+    collectors = list(pkg_dir.rglob("collector.uc"))
+    if not collectors:
+        raise SystemExit(f"ERROR: 未在 {pkg_dir} 中找到 collector.uc")
+    for col in collectors:
+        text = col.read_text(encoding="utf-8")
+        if NEW_COLLECTOR_ACCOUNTING_BLOCK in text:
+            print(f"  [collector] accounting already patched: {col}")
+            continue
+        if OLD_COLLECTOR_ACCOUNTING_BLOCK not in text:
+            raise SystemExit(f"ERROR: {col} 未命中预期 read_nlbw_totals 锚点，拒绝静默跳过")
+        col.write_text(text.replace(OLD_COLLECTOR_ACCOUNTING_BLOCK, NEW_COLLECTOR_ACCOUNTING_BLOCK, 1), encoding="utf-8")
+        print(f"  [collector] patched u32 wrap sanitizer: {col}")
 
 
 def main() -> None:
@@ -118,7 +236,8 @@ def main() -> None:
     print(f"Patching MaoFan package: {pkg_dir}")
     patch_collector_permissions(pkg_dir)
     patch_snapshot_conntrack(pkg_dir)
-    print("✓ MaoFan 权限与 snapshot.uc 性能优化完成")
+    patch_collector_accounting(pkg_dir)
+    print("✓ MaoFan 权限、缓存与 32 位回绕清洗补丁完成")
 
 
 if __name__ == "__main__":
