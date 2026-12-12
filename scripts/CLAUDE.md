@@ -7,7 +7,7 @@ members:
   integrate-packages.sh: 集成 MaoFan v1.2.0 四包（并调用 patch-maofan.py）与通过只读 Deploy Key/Token/本地目录接入 OpenSurge，并预置默认分流保护（断线保护/禁海外 QUIC/国内内核直通开，Apple 隐藏 IP/WebRTC 关）
   patch-maofan.py: 修复 maofan-collector 0755 权限；优化 snapshot.uc conntrack 9s + accounting 15s 缓存；双端清洗 MTK PPE 32 位流量计数下溢；将 dashboard.js 轮询调为 6000ms
   fetch-opensurge-assets.sh: 下载并校验 4 份 OpenSurge Geodata 与默认广告规则，按 0700/0600 注入根文件系统覆盖层
-  patch-feeds.sh: 更新 feeds、修补 Rust/OpenClash/libxcrypt/sbwml golang/ttyd 菜单/vlmcsd 改名为 KMS 服务器并调用 patch-remove-leds.py 移除 LuCI LED 配置后执行 feeds install
+  patch-feeds.sh: 更新 feeds、修补 Rust/OpenClash/libxcrypt/sbwml golang/ttyd 菜单/vlmcsd 改名为 KMS 服务器、降级 miniupnpd CGNAT 告警日志并调用 patch-remove-leds.py 移除 LuCI LED 配置后执行 feeds install
   patch-ttyd-menu.py: 原地修改 luci-app-ttyd 菜单定义，将入口从 system 迁至 services
   patch-remove-leds.py: 原地移除 luci-mod-system 的 LED 配置菜单入口（admin/system/leds）、前端视图（leds.js 与 led-trigger/）与 getLEDs ACL
   apply-defaults.sh: 写入默认 LAN IP、注入 uci-defaults/sysctl/hotplug 钩子、调用 fetch-opensurge-assets.sh 并按平台锁定 kernel vermagic

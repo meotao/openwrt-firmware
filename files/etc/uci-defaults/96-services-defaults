@@ -1,7 +1,7 @@
 #!/bin/sh
-# [INPUT]: 依赖 /etc/config/vlmcsd、/etc/config/upnpd 与对应 /etc/init.d 服务脚本
-# [OUTPUT]: 默认启用 KMS 服务器（vlmcsd）及允许自动激活客户端，并默认启动 UPnP IGD 与 PCP/NAT-PMP 服务
-# [POS]: files/etc/uci-defaults/ 的内置基础服务默认态初始化钩子
+# [INPUT]: 依赖 /etc/config/vlmcsd、/etc/config/upnpd、/etc/config/nlbwmon、/etc/config/system 与对应 /etc/init.d 服务脚本
+# [OUTPUT]: 默认启用 KMS 服务器及自动激活、默认启动 UPnP 服务、将 nlbwmon Netlink 缓冲调至 2MB 并把系统日志缓冲调至 256KB
+# [POS]: files/etc/uci-defaults/ 的内置基础服务与系统缓冲默认态初始化钩子
 # [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 
 # 1. KMS 服务器（vlmcsd）：默认启用并开启 DNS SRV 自动激活客户端，仅限内网访问
@@ -24,6 +24,18 @@ if uci -q get upnpd.config >/dev/null 2>&1; then
 fi
 if [ -x /etc/init.d/miniupnpd ]; then
 	/etc/init.d/miniupnpd enable >/dev/null 2>&1 || true
+fi
+
+# 3. nlbwmon Netlink 接收缓冲调至 2MB，对齐 net.core.rmem_max 防止高并发 conntrack dump 丢包
+if uci -q get nlbwmon.@nlbwmon[0] >/dev/null 2>&1; then
+	uci set nlbwmon.@nlbwmon[0].netlink_buffer_size='2097152'
+	uci commit nlbwmon
+fi
+
+# 4. system 环形日志缓冲从 128KB 提至 256KB，防止高频事件冲刷系统关键日志
+if uci -q get system.@system[0] >/dev/null 2>&1; then
+	uci set system.@system[0].log_size='256'
+	uci commit system
 fi
 
 exit 0

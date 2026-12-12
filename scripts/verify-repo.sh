@@ -158,7 +158,9 @@ for svc_rule in \
   "vlmcsd.config.auto_activate='1'" \
   "/etc/init.d/vlmcsd enable" \
   "upnpd.config.enabled='1'" \
-  "/etc/init.d/miniupnpd enable"; do
+  "/etc/init.d/miniupnpd enable" \
+  "nlbwmon.@nlbwmon[0].netlink_buffer_size='2097152'" \
+  "system.@system[0].log_size='256'"; do
   grep -qF "${svc_rule}" files/etc/uci-defaults/96-services-defaults || {
     echo "ERROR: 96-services-defaults 缺少关键项: ${svc_rule}" >&2
     exit 1
@@ -170,7 +172,8 @@ grep -qF 'msgstr "Turbo ACC"' scripts/integrate-turboacc.sh || {
 }
 for feed_patch in \
   'msgstr "KMS 服务器"' \
-  'patch-remove-leds.py'; do
+  'patch-remove-leds.py' \
+  '045-quiet-private-ext-ip-log.patch'; do
   grep -qF "${feed_patch}" scripts/patch-feeds.sh || {
     echo "ERROR: scripts/patch-feeds.sh 缺少关键补丁: ${feed_patch}" >&2
     exit 1

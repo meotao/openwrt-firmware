@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # [INPUT]: 依赖 scripts/versions.env、scripts/patch-ttyd-menu.py 与 scripts/patch-remove-leds.py；参数为 <openwrt_dir>
-# [OUTPUT]: 更新 feeds、修补 Rust/OpenClash/libxcrypt/sbwml golang/ttyd/vlmcsd 标签并移除 LuCI LED 配置后执行 feeds install
+# [OUTPUT]: 更新 feeds、修补 Rust/OpenClash/libxcrypt/sbwml golang/ttyd/vlmcsd 标签、移除 LuCI LED 配置并降级 miniupnpd CGNAT 告警日志后执行 feeds install
 # [POS]: scripts/ 的 feeds 更新与已知构建缺陷修补器
 # [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 
@@ -76,6 +76,29 @@ if [ -d "feeds/luci/modules/luci-mod-system" ]; then
   python3 "${SCRIPT_DIR}/patch-remove-leds.py" "feeds/luci/modules/luci-mod-system"
 else
   echo "ERROR: 未找到 feeds/luci/modules/luci-mod-system" >&2
+  exit 1
+fi
+
+echo "=== Patch H: miniupnpd CGNAT/私网 GetExternalIPAddress 告警降级为 LOG_DEBUG ==="
+MINIUPNPD_PATCH_DIR="feeds/packages/net/miniupnpd/patches"
+if [ -d "${MINIUPNPD_PATCH_DIR}" ]; then
+  cat << 'EOF' > "${MINIUPNPD_PATCH_DIR}/045-quiet-private-ext-ip-log.patch"
+--- a/upnpsoap.c
++++ b/upnpsoap.c
+@@ -371,7 +371,7 @@ GetExternalIPAddress(struct upnphttp * h
+ 			ext_ip_addr[0] = '\0';
+ 		} else if (addr_is_reserved(&addr)) {
+ 			if (GETFLAG(ALLOWPRIVATEIPV4MASK)) {
+-				syslog(LOG_WARNING, "IGNORED : private/reserved address %s is not suitable for external IP", ext_ip_addr);
++				syslog(LOG_DEBUG, "IGNORED : private/reserved address %s is not suitable for external IP", ext_ip_addr);
+ 			} else {
+ 				syslog(LOG_NOTICE, "private/reserved address %s is not suitable for external IP", ext_ip_addr);
+ 				ext_ip_addr[0] = '\0';
+EOF
+  grep -q 'syslog(LOG_DEBUG, "IGNORED : private/reserved address' "${MINIUPNPD_PATCH_DIR}/045-quiet-private-ext-ip-log.patch"
+  echo "✓ miniupnpd CGNAT 告警降级补丁已写入: ${MINIUPNPD_PATCH_DIR}/045-quiet-private-ext-ip-log.patch"
+else
+  echo "ERROR: 未找到 miniupnpd 补丁目录: ${MINIUPNPD_PATCH_DIR}" >&2
   exit 1
 fi
 
