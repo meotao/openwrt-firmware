@@ -17,7 +17,7 @@ done
 for posix_file in files/etc/uci-defaults/* files/etc/hotplug.d/iface/* files/etc/hotplug.d/ntp/* files/usr/sbin/*; do
   sh -n "${posix_file}"
 done
-python3 -m py_compile scripts/patch-ttyd-menu.py scripts/patch-maofan.py
+python3 -m py_compile scripts/patch-ttyd-menu.py scripts/patch-maofan.py scripts/patch-remove-leds.py
 echo "✓ 语法检查通过"
 
 echo "=== [2/6] GitHub Actions YAML 与自动 Release 门禁检查 ==="
@@ -150,6 +150,40 @@ for oc_rule in \
   "enable_meta_sniffer_custom='1'"; do
   grep -qF "${oc_rule}" files/etc/uci-defaults/95-openclash-aethersailor || {
     echo "ERROR: 95-openclash-aethersailor 缺少关键项: ${oc_rule}" >&2
+    exit 1
+  }
+done
+for svc_rule in \
+  "vlmcsd.config.enabled='1'" \
+  "vlmcsd.config.auto_activate='1'" \
+  "/etc/init.d/vlmcsd enable" \
+  "upnpd.config.enabled='1'" \
+  "/etc/init.d/miniupnpd enable"; do
+  grep -qF "${svc_rule}" files/etc/uci-defaults/96-services-defaults || {
+    echo "ERROR: 96-services-defaults 缺少关键项: ${svc_rule}" >&2
+    exit 1
+  }
+done
+grep -qF 'msgstr "Turbo ACC"' scripts/integrate-turboacc.sh || {
+  echo "ERROR: scripts/integrate-turboacc.sh 缺少 Turbo ACC 改名补丁" >&2
+  exit 1
+}
+for feed_patch in \
+  'msgstr "KMS 服务器"' \
+  'patch-remove-leds.py'; do
+  grep -qF "${feed_patch}" scripts/patch-feeds.sh || {
+    echo "ERROR: scripts/patch-feeds.sh 缺少关键补丁: ${feed_patch}" >&2
+    exit 1
+  }
+done
+for os_preset in \
+  'data["disable_udp_quic"] = True' \
+  'data["china_ip_bypass"] = True' \
+  'data.pop("block_apple_private_relay", None)' \
+  'guard["fail_closed"] = True' \
+  'guard["webrtc_mode"] = "off"'; do
+  grep -qF "${os_preset}" scripts/integrate-packages.sh || {
+    echo "ERROR: scripts/integrate-packages.sh 缺少 OpenSurge 分流保护预置项: ${os_preset}" >&2
     exit 1
   }
 done

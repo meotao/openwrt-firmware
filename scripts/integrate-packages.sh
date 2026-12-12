@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # [INPUT]: 依赖 scripts/versions.env、scripts/patch-maofan.py 与环境变量 OPENSURGE_LOCAL_DIR / OPENSURGE_DEPLOY_KEY / OPENSURGE_REPO_TOKEN；参数为 <openwrt_dir>
-# [OUTPUT]: 向 <openwrt_dir>/package 集成并修补 MaoFan 4 包，接入 OpenSurge 符号链接（支持 tag/branch/SHA）
+# [OUTPUT]: 向 <openwrt_dir>/package 集成并修补 MaoFan 4 包，接入 OpenSurge 符号链接并预置默认分流保护配置（支持 tag/branch/SHA）
 # [POS]: scripts/ 的第三方与自研包集成器，在 feeds update 之前执行
 # [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 
@@ -77,6 +77,38 @@ fi
 
 test -f "${OPENSURGE_STAGE}/package/opensurge/Makefile"
 test -f "${OPENSURGE_STAGE}/inputs/sources.json"
+
+# 预置 OpenSurge 默认分流保护（核心异常断线保护开、屏蔽海外 QUIC 开、国内流量内核直通开、Apple 隐藏 IP 关、WebRTC/STUN 关）
+OPENSURGE_NET_JSON="${OPENSURGE_STAGE}/package/opensurge/files/etc/opensurge/network.json"
+test -f "${OPENSURGE_NET_JSON}"
+python3 - "${OPENSURGE_NET_JSON}" <<'PY'
+import json
+import sys
+from pathlib import Path
+
+p = Path(sys.argv[1])
+data = json.loads(p.read_text(encoding="utf-8"))
+data["disable_udp_quic"] = True
+data["china_ip_bypass"] = True
+data.pop("block_apple_private_relay", None)
+guard = data.get("destination_guard")
+if not isinstance(guard, dict):
+    guard = {}
+guard["enabled"] = True
+guard["fail_closed"] = True
+guard["webrtc_mode"] = "off"
+data["destination_guard"] = guard
+p.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+
+# 强断言校验
+check = json.loads(p.read_text(encoding="utf-8"))
+assert check.get("disable_udp_quic") is True
+assert check.get("china_ip_bypass") is True
+assert not check.get("block_apple_private_relay")
+dg = check.get("destination_guard") or {}
+assert dg.get("enabled") is True and dg.get("fail_closed") is True and dg.get("webrtc_mode") == "off"
+PY
+echo "✓ OpenSurge 默认分流保护已预置 (fail_closed=on / quic=on / china_bypass=on / apple_relay=off / webrtc=off)"
 
 # 预拉取 OpenSurge 锁定的上游仓库 (opensurge + mihomo)，避免并行 make 阶段网络抖动
 python3 "${OPENSURGE_STAGE}/upstream/baseline.py" fetch

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # [INPUT]: 依赖 scripts/versions.env 的 TURBOACC_* 与 KERNEL_PATCHVER；参数为 <openwrt_dir> [enable_sfe]
-# [OUTPUT]: 在 <openwrt_dir> 集成锁定提交版 TurboACC、修复内核配置宏并清除 fullconenat 冲突包
+# [OUTPUT]: 在 <openwrt_dir> 集成锁定提交版 TurboACC、精简中文菜单名为 Turbo ACC、修复内核配置宏并清除 fullconenat 冲突包
 # [POS]: scripts/ 的 TurboACC 集成器，阻断上游分支漂移导致的内核补丁冲突
 # [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 
@@ -97,6 +97,21 @@ fi
 
 # 清除 ImmortalWrt 自带 fullconenat 冲突包
 rm -rf ./package/network/utils/fullconenat-nft ./package/network/utils/fullconenat
+
+# 将 LuCI 中文菜单与标题中的“Turbo ACC 网络加速”精简为“Turbo ACC”
+TURBOACC_PO="./package/turboacc/luci-app-turboacc/po/zh-cn/turboacc.po"
+if [ -f "${TURBOACC_PO}" ]; then
+  sed -i 's/^msgstr "Turbo ACC 网络加速"$/msgstr "Turbo ACC"/' "${TURBOACC_PO}"
+  sed -i 's/^msgstr "Turbo ACC 网络加速设置"$/msgstr "Turbo ACC 设置"/' "${TURBOACC_PO}"
+  grep -q '^msgstr "Turbo ACC"$' "${TURBOACC_PO}" || {
+    echo "ERROR: Turbo ACC 中文菜单改名校验失败: ${TURBOACC_PO}" >&2
+    exit 1
+  }
+  echo "✓ Turbo ACC 中文标签已调整为 Turbo ACC"
+else
+  echo "ERROR: 未找到 TurboACC 中文翻译文件: ${TURBOACC_PO}" >&2
+  exit 1
+fi
 
 # 就位校验
 test -f ./package/turboacc/luci-app-turboacc/Makefile

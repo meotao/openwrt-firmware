@@ -1,0 +1,29 @@
+#!/bin/sh
+# [INPUT]: 依赖 /etc/config/vlmcsd、/etc/config/upnpd 与对应 /etc/init.d 服务脚本
+# [OUTPUT]: 默认启用 KMS 服务器（vlmcsd）及允许自动激活客户端，并默认启动 UPnP IGD 与 PCP/NAT-PMP 服务
+# [POS]: files/etc/uci-defaults/ 的内置基础服务默认态初始化钩子
+# [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
+
+# 1. KMS 服务器（vlmcsd）：默认启用并开启 DNS SRV 自动激活客户端，仅限内网访问
+if uci -q get vlmcsd.config >/dev/null 2>&1; then
+	uci set vlmcsd.config.enabled='1'
+	uci set vlmcsd.config.auto_activate='1'
+	uci set vlmcsd.config.internet_access='0'
+	uci commit vlmcsd
+fi
+if [ -x /etc/init.d/vlmcsd ]; then
+	/etc/init.d/vlmcsd enable >/dev/null 2>&1 || true
+fi
+
+# 2. UPnP IGD 和 PCP/NAT-PMP 服务（miniupnpd）：默认启动服务
+if uci -q get upnpd.config >/dev/null 2>&1; then
+	uci set upnpd.config.enabled='1'
+	uci set upnpd.config.enable_upnp='1'
+	uci set upnpd.config.enable_natpmp='1'
+	uci commit upnpd
+fi
+if [ -x /etc/init.d/miniupnpd ]; then
+	/etc/init.d/miniupnpd enable >/dev/null 2>&1 || true
+fi
+
+exit 0

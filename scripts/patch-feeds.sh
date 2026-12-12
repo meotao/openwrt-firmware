@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# [INPUT]: 依赖 scripts/versions.env 与 scripts/patch-ttyd-menu.py；参数为 <openwrt_dir>
-# [OUTPUT]: 更新 feeds、修补 Rust/OpenClash/libxcrypt/sbwml golang/ttyd 后执行 feeds install
+# [INPUT]: 依赖 scripts/versions.env、scripts/patch-ttyd-menu.py 与 scripts/patch-remove-leds.py；参数为 <openwrt_dir>
+# [OUTPUT]: 更新 feeds、修补 Rust/OpenClash/libxcrypt/sbwml golang/ttyd/vlmcsd 标签并移除 LuCI LED 配置后执行 feeds install
 # [POS]: scripts/ 的 feeds 更新与已知构建缺陷修补器
 # [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 
@@ -54,6 +54,29 @@ echo "✓ golang replaced"
 echo "=== Patch E: ttyd 菜单归入服务 ==="
 if [ -d "feeds/luci/applications/luci-app-ttyd" ]; then
   python3 "${SCRIPT_DIR}/patch-ttyd-menu.py" "feeds/luci/applications/luci-app-ttyd"
+fi
+
+echo "=== Patch F: Vlmcsd KMS 服务器改名为 KMS 服务器 ==="
+VLMCSD_PO="feeds/luci/applications/luci-app-vlmcsd/po/zh_Hans/vlmcsd.po"
+if [ -f "${VLMCSD_PO}" ]; then
+  sed -i 's/^msgstr "Vlmcsd KMS 服务器"$/msgstr "KMS 服务器"/' "${VLMCSD_PO}"
+  sed -i 's/^msgstr "启用 Vlmcsd KMS 服务器"$/msgstr "启用 KMS 服务器"/' "${VLMCSD_PO}"
+  grep -q '^msgstr "KMS 服务器"$' "${VLMCSD_PO}" || {
+    echo "ERROR: vlmcsd 中文标签改名校验失败: ${VLMCSD_PO}" >&2
+    exit 1
+  }
+  echo "✓ vlmcsd 中文标签已调整为 KMS 服务器"
+else
+  echo "ERROR: 未找到 luci-app-vlmcsd 中文翻译文件: ${VLMCSD_PO}" >&2
+  exit 1
+fi
+
+echo "=== Patch G: 完整移除 LuCI LED 配置菜单与视图 ==="
+if [ -d "feeds/luci/modules/luci-mod-system" ]; then
+  python3 "${SCRIPT_DIR}/patch-remove-leds.py" "feeds/luci/modules/luci-mod-system"
+else
+  echo "ERROR: 未找到 feeds/luci/modules/luci-mod-system" >&2
+  exit 1
 fi
 
 echo "=== 2. 安装 feeds（应用补丁后生成干净包索引） ==="

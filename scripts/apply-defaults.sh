@@ -53,6 +53,8 @@ install -m 0755 "${REPO_ROOT}/files/etc/uci-defaults/94-proxy-coexistence" \
   package/base-files/files/etc/uci-defaults/94-proxy-coexistence
 install -m 0755 "${REPO_ROOT}/files/etc/uci-defaults/95-openclash-aethersailor" \
   package/base-files/files/etc/uci-defaults/95-openclash-aethersailor
+install -m 0755 "${REPO_ROOT}/files/etc/uci-defaults/96-services-defaults" \
+  package/base-files/files/etc/uci-defaults/96-services-defaults
 install -m 0644 "${REPO_ROOT}/files/etc/sysctl.d/99-router-tuning.conf" \
   package/base-files/files/etc/sysctl.d/99-router-tuning.conf
 install -m 0644 "${REPO_ROOT}/files/etc/pkg-mirrors.list" \
