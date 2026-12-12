@@ -153,6 +153,7 @@ fi
 TMP_FEEDS="${TMP_DIR}/feeds.new"
 if [ "$MODE" = "apk" ]; then
 	awk -v best="$BEST_MIRROR" '
+		/\/(beeconmini_apps|video)\// { next }
 		/https?:\/\/[^[:space:]]+\/releases\// {
 			sub(/https?:\/\/[^\/]+(\/(openwrt|immortalwrt))?/, best)
 		}
@@ -160,6 +161,7 @@ if [ "$MODE" = "apk" ]; then
 	' "$FEEDS_ORIG" > "$TMP_FEEDS"
 else
 	awk -v best="$BEST_MIRROR" '
+		/\/(beeconmini_apps|video)\// { next }
 		$1 == "src/gz" && $3 ~ /\/releases\// {
 			sub(/^https?:\/\/[^\/]+(\/(openwrt|immortalwrt))?/, best, $3)
 		}

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# [INPUT]: 依赖 scripts/versions.env 与环境变量 OPENSURGE_LOCAL_DIR / OPENSURGE_DEPLOY_KEY / OPENSURGE_REPO_TOKEN；参数为 <openwrt_dir>
-# [OUTPUT]: 向 <openwrt_dir>/package 集成 MaoFan 4 包、OpenSurge 符号链接（支持 tag/branch/SHA）与 OpenAppFilter
+# [INPUT]: 依赖 scripts/versions.env、scripts/patch-maofan.py 与环境变量 OPENSURGE_LOCAL_DIR / OPENSURGE_DEPLOY_KEY / OPENSURGE_REPO_TOKEN；参数为 <openwrt_dir>
+# [OUTPUT]: 向 <openwrt_dir>/package 集成并修补 MaoFan 4 包，接入 OpenSurge 符号链接（支持 tag/branch/SHA）
 # [POS]: scripts/ 的第三方与自研包集成器，在 feeds update 之前执行
 # [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 
@@ -40,7 +40,8 @@ for pkg in luci-theme-maofan luci-app-maofan maofan-data maofan-stun; do
   fi
   cp -a "${MAOFAN_CLONE}/packages/${pkg}" "${OPENWRT_DIR}/package/maofan/${pkg}"
 done
-echo "✓ MaoFan 4 包就位 (luci-theme-maofan / luci-app-maofan / maofan-data / maofan-stun)"
+python3 "${SCRIPT_DIR}/patch-maofan.py" "${OPENWRT_DIR}/package/maofan/maofan-data"
+echo "✓ MaoFan 4 包就位并完成权限/性能修补 (luci-theme-maofan / luci-app-maofan / maofan-data / maofan-stun)"
 
 echo "=== 2. 整合自研 OpenSurge (${OPENSURGE_REF}) ==="
 OPENSURGE_STAGE="${WORKSPACE_PARENT}/opensurge-router"
@@ -83,10 +84,3 @@ python3 "${OPENSURGE_STAGE}/upstream/baseline.py" fetch
 # 通过符号链接暴露给 OpenWrt，保持 package/opensurge/Makefile 内 realpath 指向仓库根
 ln -s "${OPENSURGE_STAGE}/package/opensurge" "${OPENWRT_DIR}/package/opensurge"
 echo "✓ OpenSurge 已链接至 package/opensurge -> ${OPENSURGE_STAGE}/package/opensurge"
-
-echo "=== 3. 整合 OpenAppFilter ==="
-rm -rf "${OPENWRT_DIR}/package/OpenAppFilter" "${OPENWRT_DIR}/package/open-app-filter"
-git clone --depth=1 "${OAF_REPO}.git" "${OPENWRT_DIR}/package/OpenAppFilter"
-ln -sf OpenAppFilter/open-app-filter "${OPENWRT_DIR}/package/open-app-filter"
-test -f "${OPENWRT_DIR}/package/open-app-filter/Makefile"
-echo "✓ OpenAppFilter 就位"

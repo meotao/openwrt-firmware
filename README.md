@@ -13,14 +13,14 @@
 ## 核心软件栈
 
 - **源码基线**：`BeeconMini/immortalwrt` `25.12.1` (`974af2e`，Linux `6.12.94` / `apk`)
-- **默认主题**：`huladabang/luci-theme-maofan` (`v1.2.0`，原生兼容 25.12+ APK)，首次开机自动激活
+- **默认主题**：`huladabang/luci-theme-maofan` (`v1.2.0`，原生兼容 25.12+ APK)，首次开机自动激活，构建期修补 `maofan-collector` 权限与 `snapshot.uc` conntrack 快路径缓存
 - **双代理共存（二选一启停）**：
-  - 主用：自研 `meotao/opensurge-router` (`7260f815`)，含 `kmod-nft-tproxy`、`kmod-nf-conntrack-netlink`、`nftables-json`
-  - 备份：`luci-app-openclash` (`0.47.075`)
-- **网络加速**：`chenmozhijin/turboacc` Linux `6.12` 锁版（精确匹配 `firewall4 b6e51575` / `nftables 1.1.6` / `libnftnl 1.3.1`）
-- **其他内置**：`dnsmasq-full`、`luci-app-package-manager`、OpenAppFilter (`OAF`)、`nlbwmon`、`vlmcsd`、`ttyd`（服务菜单）、`filemanager`、`autoreboot`
+  - 主用：自研 `meotao/opensurge-router` `v0.2.0` (`5557da66`)，含 `kmod-nft-tproxy`、`kmod-nf-conntrack-netlink`、`nftables-json`，构建期预集成 4 份 Geodata（`geoip.metadb`、`ASN.mmdb`、`GeoIP.dat`、`GeoSite.dat`）与 Cats-Team 广告规则（`cats_adrules.mrs`）
+  - 备份：`luci-app-openclash` (`0.47.075`)，默认禁用
+- **网络加速**：`chenmozhijin/turboacc` Linux `6.12` 锁版（精确匹配 `firewall4 b6e51575` / `nftables 1.1.6` / `libnftnl 1.3.1`），默认启用软/硬 Flow Offload + BBR + Fullcone NAT，默认关闭 SFE，已移除冲突的 OpenAppFilter
+- **其他内置与调优**：`dnsmasq-full`、`luci-app-package-manager`、`nlbwmon`、`vlmcsd`、`ttyd`（服务菜单）、`filemanager`、`autoreboot`；内置 `net.core.rmem_max=2MB` 内核缓冲调优，无 Wi-Fi 机型（`seed-ac2`）剥离 `wpad/hostapd`
 - **默认网络**：LAN IP `192.168.88.1`（无密码），默认 IPv6 按 Aethersailor 方案 A 自动初始化（PPPoE 主路由）
-- **双模软件源加速**：内置 6 个实测可用大陆镜像 + 官方兜底，首次开机预置大陆源，WAN 联网后由 `96-pkg-mirror` 自动并行测速 `packages.adb` 择优写入 `/etc/apk/repositories.d/distfeeds.list`（随时可 SSH 执行 `pkg-select-mirror --dry-run` 或 `pkg-select-mirror --force`）
+- **双模软件源加速**：内置 6 个实测可用大陆镜像 + 官方兜底，首次开机预置大陆源并自动清理失效 feed，WAN 联网与 NTP 校时后由 `96-pkg-mirror` 自动并行测速 `packages.adb` 择优写入 `/etc/apk/repositories.d/distfeeds.list`（随时可 SSH 执行 `pkg-select-mirror --dry-run` 或 `pkg-select-mirror --force`）
 
 ## 本地门禁校验
 

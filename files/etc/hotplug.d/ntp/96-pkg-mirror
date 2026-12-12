@@ -1,0 +1,20 @@
+#!/bin/sh
+# [INPUT]: 由 ntpd hotplug 触发，读取环境变量 ACTION，依赖 /usr/sbin/pkg-select-mirror
+# [OUTPUT]: 首次 NTP 校时完成且尚未生成选源标记时，后台异步触发 pkg-select-mirror 择优
+# [POS]: files/etc/hotplug.d/ntp/ 的时钟就绪补选源触发器，解决首次开机 RTC 滞后致 HTTPS 校验失败
+# [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
+
+[ "${ACTION:-}" = "stratum" ] || exit 0
+
+STAMP_FILE="/etc/pkg-mirror.selected"
+if [ -f "$STAMP_FILE" ]; then
+	if [ -z "$(find "$STAMP_FILE" -mtime +7 2>/dev/null)" ]; then
+		exit 0
+	fi
+fi
+
+(
+	sleep 2
+	/usr/sbin/pkg-select-mirror
+) >/dev/null 2>&1 &
+exit 0

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# [INPUT]: 依赖 scripts/versions.env 与 files/；参数为 <openwrt_dir> <platform: filogic|x86_64>
-# [OUTPUT]: 写入默认 LAN IP、注入 uci-defaults / 双模软件源自动选源组件并按目标平台锁定匹配的内核 vermagic
+# [INPUT]: 依赖 scripts/versions.env、scripts/fetch-opensurge-assets.sh 与 files/；参数为 <openwrt_dir> <platform: filogic|x86_64>
+# [OUTPUT]: 写入默认 LAN IP、注入 uci-defaults / sysctl / 双模选源与 NTP 钩子 / OpenSurge 预置数据，并锁定平台 vermagic
 # [POS]: scripts/ 的固件默认态注入器，严禁跨平台混用 vermagic
 # [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 
@@ -33,10 +33,12 @@ echo "=== 1. 修改默认 LAN IP -> ${DEFAULT_LAN_IP} ==="
 sed -i "s/192\.168\.1\.1/${DEFAULT_LAN_IP}/g" package/base-files/files/bin/config_generate
 grep -q "${DEFAULT_LAN_IP}" package/base-files/files/bin/config_generate
 
-echo "=== 2. 注入 uci-defaults（MaoFan 默认主题 + uhttpd 上传修复 + 默认 IPv6 + 双模大陆镜像自动选源） ==="
+echo "=== 2. 注入 uci-defaults、sysctl、双模自动选源与 NTP 补选源钩子 ==="
 mkdir -p \
   package/base-files/files/etc/uci-defaults \
+  package/base-files/files/etc/sysctl.d \
   package/base-files/files/etc/hotplug.d/iface \
+  package/base-files/files/etc/hotplug.d/ntp \
   package/base-files/files/usr/sbin
 
 install -m 0755 "${REPO_ROOT}/files/etc/uci-defaults/90-default-theme" \
@@ -47,12 +49,21 @@ install -m 0755 "${REPO_ROOT}/files/etc/uci-defaults/92-ipv6-defaults" \
   package/base-files/files/etc/uci-defaults/92-ipv6-defaults
 install -m 0755 "${REPO_ROOT}/files/etc/uci-defaults/93-pkg-mirror" \
   package/base-files/files/etc/uci-defaults/93-pkg-mirror
+install -m 0755 "${REPO_ROOT}/files/etc/uci-defaults/94-proxy-coexistence" \
+  package/base-files/files/etc/uci-defaults/94-proxy-coexistence
+install -m 0644 "${REPO_ROOT}/files/etc/sysctl.d/99-router-tuning.conf" \
+  package/base-files/files/etc/sysctl.d/99-router-tuning.conf
 install -m 0644 "${REPO_ROOT}/files/etc/pkg-mirrors.list" \
   package/base-files/files/etc/pkg-mirrors.list
 install -m 0755 "${REPO_ROOT}/files/etc/hotplug.d/iface/96-pkg-mirror" \
   package/base-files/files/etc/hotplug.d/iface/96-pkg-mirror
+install -m 0755 "${REPO_ROOT}/files/etc/hotplug.d/ntp/96-pkg-mirror" \
+  package/base-files/files/etc/hotplug.d/ntp/96-pkg-mirror
 install -m 0755 "${REPO_ROOT}/files/usr/sbin/pkg-select-mirror" \
   package/base-files/files/usr/sbin/pkg-select-mirror
+
+echo "=== 2.5 预下载并集成 OpenSurge 4 条 Geodata 与默认广告规则 ==="
+bash "${SCRIPT_DIR}/fetch-opensurge-assets.sh" "${OPENWRT_DIR}"
 
 echo "=== 3. 锁定平台 vermagic (${PLATFORM}: ${VERMAGIC}) ==="
 printf '%s\n' "${VERMAGIC}" > vermagic

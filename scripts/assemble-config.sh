@@ -104,9 +104,19 @@ FORBIDDEN_SYMBOLS=(
   "CONFIG_PACKAGE_luci-theme-argon"
   "CONFIG_PACKAGE_luci-app-argon-config"
   "CONFIG_PACKAGE_luci-app-store"
+  "CONFIG_PACKAGE_luci-app-oaf"
+  "CONFIG_PACKAGE_kmod-oaf"
+  "CONFIG_PACKAGE_appfilter"
   "CONFIG_RUBY_ENABLE_YJIT"
   "CONFIG_USE_LLVM_BUILD"
 )
+if [ "${DEVICE}" = "seed-ac2" ]; then
+  FORBIDDEN_SYMBOLS+=(
+    "CONFIG_PACKAGE_wpad-openssl"
+    "CONFIG_PACKAGE_wpad-basic-mbedtls"
+    "CONFIG_PACKAGE_hostapd-common"
+  )
+fi
 for sym in "${FORBIDDEN_SYMBOLS[@]}"; do
   if grep -q "^${sym}=y$" .config; then
     echo "ERROR: 已删除包重新渗入最终配置: ${sym}=y" >&2

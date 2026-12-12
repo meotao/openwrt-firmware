@@ -1,0 +1,40 @@
+#!/bin/sh
+# [INPUT]: 依赖 turboacc、openclash、opensurge 初始配置与预置数据目录
+# [OUTPUT]: 固化方案 2 TurboACC（硬件加速+BBR+FullCone，禁 SFE）、禁用 OpenClash 开机自启并校准 OpenSurge 预置数据权限
+# [POS]: files/etc/uci-defaults/ 的透明代理共存与预置资产权限初始化钩子
+# [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
+
+# 1. TurboACC 方案 2 默认态：保留 MTK 硬件卸载 + BBR + FullCone，关闭与 sw_flow 互斥的 sfe_flow
+if uci -q get turboacc.config >/dev/null; then
+	uci set turboacc.config.sw_flow='1'
+	uci set turboacc.config.hw_flow='1'
+	uci set turboacc.config.sfe_flow='0'
+	uci set turboacc.config.bbr_cca='1'
+	uci set turboacc.config.fullcone_nat='1'
+	uci commit turboacc
+fi
+
+# 2. 禁用备份代理 OpenClash 开机 rc.d 空跑（避免启动阶段冗余重启 dnsmasq；按需在 LuCI 启用时自动恢复）
+if [ -x /etc/init.d/openclash ]; then
+	/etc/init.d/openclash disable >/dev/null 2>&1 || true
+fi
+
+# 3. 校准固件预置的 OpenSurge Geodata 与广告规则目录/文件权限（满足 0700/0600 契约）
+for d in \
+	/etc/opensurge \
+	/etc/opensurge/state \
+	/etc/opensurge/state/geodata \
+	/etc/opensurge/ads \
+	/etc/opensurge/ads/builtin; do
+	[ -d "$d" ] && chmod 0700 "$d"
+done
+for f in \
+	/etc/opensurge/state/geodata/geoip.metadb \
+	/etc/opensurge/state/geodata/ASN.mmdb \
+	/etc/opensurge/state/geodata/GeoIP.dat \
+	/etc/opensurge/state/geodata/GeoSite.dat \
+	/etc/opensurge/ads/builtin/cats_adrules.mrs; do
+	[ -f "$f" ] && chmod 0600 "$f"
+done
+
+exit 0

@@ -9,4 +9,8 @@ if [ -d /www/luci-static/maofan ]; then
 	uci set luci.main.mediaurlbase='/luci-static/maofan'
 	uci commit luci
 fi
+if [ -f /etc/init.d/maofan-collector ]; then
+	chmod 0755 /etc/init.d/maofan-collector
+	/etc/init.d/maofan-collector enable >/dev/null 2>&1 || true
+fi
 exit 0

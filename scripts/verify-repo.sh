@@ -14,10 +14,10 @@ echo "=== [1/6] Shell 与 Python 静态语法检查 ==="
 for sh_file in scripts/*.sh scripts/versions.env; do
   bash -n "${sh_file}"
 done
-for posix_file in files/etc/uci-defaults/* files/etc/hotplug.d/iface/* files/usr/sbin/*; do
+for posix_file in files/etc/uci-defaults/* files/etc/hotplug.d/iface/* files/etc/hotplug.d/ntp/* files/usr/sbin/*; do
   sh -n "${posix_file}"
 done
-python3 -m py_compile scripts/patch-ttyd-menu.py
+python3 -m py_compile scripts/patch-ttyd-menu.py scripts/patch-maofan.py
 echo "✓ 语法检查通过"
 
 echo "=== [2/6] GitHub Actions YAML 与自动 Release 门禁检查 ==="
@@ -53,12 +53,12 @@ for required in (
 print("✓ workflow 与自动 Release 门禁校验通过")
 PY
 
-echo "=== [3/6] 已删除包残留门禁（quickstart / adguardhome / argon / istore） ==="
-if grep -rnE 'CONFIG_PACKAGE_(quickstart|luci-app-quickstart|luci-i18n-quickstart|luci-app-adguardhome|adguardhome|luci-theme-argon|luci-app-argon-config|luci-app-store).*(=y)' configs/; then
+echo "=== [3/6] 已删除包残留门禁（quickstart / adguardhome / argon / istore / oaf） ==="
+if grep -rnE 'CONFIG_PACKAGE_(quickstart|luci-app-quickstart|luci-i18n-quickstart|luci-app-adguardhome|adguardhome|luci-theme-argon|luci-app-argon-config|luci-app-store|luci-app-oaf|luci-i18n-oaf-zh-cn|kmod-oaf|appfilter).*(=y)' configs/; then
   echo "ERROR: configs/ 中残留已删除包启用项" >&2
   exit 1
 fi
-if grep -rnE 'luci-theme-argon|luci-app-argon-config|luci-app-adguardhome|luci-app-quickstart|luci-app-store|nas-packages|linkease/istore' scripts/ .github/workflows/ files/ | grep -vE 'verify-repo\.sh|assemble-config\.sh'; then
+if grep -rnE 'luci-theme-argon|luci-app-argon-config|luci-app-adguardhome|luci-app-quickstart|luci-app-store|nas-packages|linkease/istore|luci-app-oaf|kmod-oaf|OpenAppFilter|OAF_REPO' scripts/ .github/workflows/ files/ | grep -vE 'verify-repo\.sh|assemble-config\.sh'; then
   echo "ERROR: 脚本或工作流中残留已删除包引用" >&2
   exit 1
 fi
@@ -105,6 +105,48 @@ grep -q '^CONFIG_PACKAGE_bmgsw=y$' configs/devices/seed-ac2.config || {
   echo "ERROR: configs/devices/seed-ac2.config 缺少 CONFIG_PACKAGE_bmgsw=y" >&2
   exit 1
 }
+for ac2_off in \
+  '# CONFIG_PACKAGE_wpad-openssl is not set' \
+  '# CONFIG_PACKAGE_hostapd-common is not set'; do
+  grep -q "^${ac2_off}$" configs/devices/seed-ac2.config || {
+    echo "ERROR: configs/devices/seed-ac2.config 缺少 ${ac2_off}" >&2
+    exit 1
+  }
+done
+grep -q '^net\.core\.rmem_max=2097152$' files/etc/sysctl.d/99-router-tuning.conf || {
+  echo "ERROR: files/etc/sysctl.d/99-router-tuning.conf 缺少 net.core.rmem_max=2097152" >&2
+  exit 1
+}
+for coexist_rule in \
+  "sfe_flow='0'" \
+  "hw_flow='1'" \
+  "/etc/init.d/openclash disable"; do
+  grep -qF "${coexist_rule}" files/etc/uci-defaults/94-proxy-coexistence || {
+    echo "ERROR: 94-proxy-coexistence 缺少关键项: ${coexist_rule}" >&2
+    exit 1
+  }
+done
+grep -q 'stratum' files/etc/hotplug.d/ntp/96-pkg-mirror || {
+  echo "ERROR: files/etc/hotplug.d/ntp/96-pkg-mirror 缺少 stratum 触发逻辑" >&2
+  exit 1
+}
+for dead_feed in beeconmini_apps video; do
+  grep -q "${dead_feed}" files/etc/uci-defaults/93-pkg-mirror || {
+    echo "ERROR: 93-pkg-mirror 缺少失效 feed 清理项: ${dead_feed}" >&2
+    exit 1
+  }
+done
+for asset_var in \
+  OPENSURGE_GEO_MMDB_URL \
+  OPENSURGE_GEO_ASN_URL \
+  OPENSURGE_GEO_IP_URL \
+  OPENSURGE_GEO_SITE_URL \
+  OPENSURGE_ADS_MRS_URL; do
+  if [ -z "${!asset_var:-}" ]; then
+    echo "ERROR: scripts/versions.env 缺少 ${asset_var}" >&2
+    exit 1
+  fi
+done
 for ipv6_rule in \
   "filter_aaaa='0'" \
   "ip6ifaceid='eui64'" \
@@ -167,6 +209,8 @@ l3_files = (
     + [root / "scripts/versions.env"]
     + list((root / "files/etc/uci-defaults").iterdir())
     + list((root / "files/etc/hotplug.d/iface").iterdir())
+    + list((root / "files/etc/hotplug.d/ntp").iterdir())
+    + list((root / "files/etc/sysctl.d").iterdir())
     + list((root / "files/usr/sbin").iterdir())
 )
 for path in l3_files:

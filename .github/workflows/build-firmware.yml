@@ -17,13 +17,13 @@ on:
           - 'x86-64'
           - 'all'
       enable_sfe:
-        description: '启用 TurboACC Shortcut-FE (SFE)'
+        description: '启用 TurboACC Shortcut-FE (SFE，与 MTK 硬件卸载/OpenSurge 共存默认关闭)'
         required: false
-        default: 'true'
+        default: 'false'
         type: choice
         options:
-          - 'true'
           - 'false'
+          - 'true'
       publish_release:
         description: '编译成功后自动发布 GitHub Release'
         required: false
@@ -150,9 +150,9 @@ jobs:
         run: |
           bash scripts/integrate-turboacc.sh \
             "$WORKSPACE/openwrt" \
-            "${{ github.event.inputs.enable_sfe || 'true' }}"
+            "${{ github.event.inputs.enable_sfe || 'false' }}"
 
-      - name: 整合 MaoFan 主题、OpenSurge 与 OpenAppFilter
+      - name: 整合 MaoFan 主题（含权限与性能补丁）与 OpenSurge
         env:
           OPENSURGE_DEPLOY_KEY: ${{ secrets.OPENSURGE_DEPLOY_KEY }}
           OPENSURGE_REPO_TOKEN: ${{ secrets.OPENSURGE_REPO_TOKEN }}
@@ -174,7 +174,7 @@ jobs:
       - name: 更新 feeds 并应用已知 Bug 补丁
         run: bash scripts/patch-feeds.sh "$WORKSPACE/openwrt"
 
-      - name: 注入默认配置、MaoFan 主题激活与平台 Vermagic
+      - name: 注入默认配置、内核调优、预置 Geodata/广告规则与平台 Vermagic
         run: |
           bash scripts/apply-defaults.sh "$WORKSPACE/openwrt" "${{ matrix.platform }}"
 
@@ -183,7 +183,7 @@ jobs:
           bash scripts/assemble-config.sh \
             "$WORKSPACE/openwrt" \
             "${{ matrix.device }}" \
-            "${{ github.event.inputs.enable_sfe || 'true' }}"
+            "${{ github.event.inputs.enable_sfe || 'false' }}"
 
       - name: SSH 调试 (可选)
         uses: P3TERX/ssh2actions@v1.0.0
@@ -249,13 +249,14 @@ jobs:
           name: "25.12 ${{ matrix.label }} (${{ steps.tag.outputs.release_date }})"
           fail_on_unmatched_files: true
           body: |
-            ## ImmortalWrt 25.12.1 (APK / Linux 6.12) + OpenSurge + MaoFan + TurboACC (${{ matrix.label }})
+            ## ImmortalWrt 25.12.1 (APK / Linux 6.12) + OpenSurge v0.2.0 + MaoFan + TurboACC (${{ matrix.label }})
             - **源码**: BeeconMini/immortalwrt `25.12.1` (`${{ steps.tag.outputs.immortalwrt_commit }}`) | 内核 6.12.94 | 包管理器 `apk`
-            - **主题**: MaoFan `${{ steps.tag.outputs.maofan_tag }}`（默认激活）
-            - **代理**: OpenSurge Router `${{ steps.tag.outputs.opensurge_ref }}`（主用）+ OpenClash（备份共存，运行时二选一启停）
-            - **加速**: TurboACC Linux 6.12 锁版（Flow Offload + Fullcone NAT + BBR，SFE=${{ github.event.inputs.enable_sfe || 'true' }}）
+            - **主题**: MaoFan `${{ steps.tag.outputs.maofan_tag }}`（默认激活，内置采集器权限与 conntrack 快路径缓存修复）
+            - **代理**: OpenSurge Router `v0.2.0` (`${{ steps.tag.outputs.opensurge_ref }}`，预集成 4 份 Geodata + Cats-Team 广告规则) + OpenClash（备份共存，默认禁用）
+            - **加速**: TurboACC Linux 6.12 锁版（软/硬 Flow Offload + Fullcone NAT + BBR，SFE=${{ github.event.inputs.enable_sfe || 'false' }}）
+            - **系统调优**: `net.core.rmem_max=2MB`、NTP 校时触发软件源测速、清理失效 feed、无 Wi-Fi 机型剥离 `wpad`
             - **默认 IPv6**: Aethersailor 方案 A（不滤 AAAA / WAN 自动 PD / LAN 纯 SLAAC 且不通告 IPv6 DNS）
-            - **软件源**: 内置 6 个实测中国大陆镜像 + 官方源兜底，WAN 上线自动并行测速择优（支持手动 `pkg-select-mirror`）
+            - **软件源**: 内置 6 个实测中国大陆镜像 + 官方源兜底，WAN 上线与 NTP 校时自动并行测速择优（支持手动 `pkg-select-mirror`）
             - **默认 IP**: `${{ steps.tag.outputs.default_lan_ip }}` | 用户名: `root` | 密码: 无
             - **构建记录**: [Run #${{ github.run_number }}](https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }})
           files: firmware/${{ matrix.device }}/*
