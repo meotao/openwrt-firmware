@@ -17,7 +17,7 @@ done
 for posix_file in files/etc/uci-defaults/* files/etc/hotplug.d/iface/* files/etc/hotplug.d/ntp/* files/usr/sbin/*; do
   sh -n "${posix_file}"
 done
-python3 -m py_compile scripts/patch-ttyd-menu.py scripts/patch-maofan.py scripts/patch-remove-leds.py
+python3 -m py_compile scripts/patch-ttyd-menu.py scripts/patch-maofan.py scripts/patch-remove-leds.py scripts/patch-rax3000m-emmc.py
 echo "✓ 语法检查通过"
 
 echo "=== [2/6] GitHub Actions YAML 与自动 Release 门禁检查 ==="
@@ -101,6 +101,14 @@ for sym in \
     exit 1
   }
 done
+grep -q '^CONFIG_TARGET_mediatek_filogic_DEVICE_cmcc_rax3000m-emmc=y$' configs/devices/rax3000m-emmc.config || {
+  echo "ERROR: configs/devices/rax3000m-emmc.config 缺少 CONFIG_TARGET_mediatek_filogic_DEVICE_cmcc_rax3000m-emmc=y" >&2
+  exit 1
+}
+grep -qF '*cmcc_rax3000m-emmc*sysupgrade*.bin' scripts/collect-artifacts.sh || {
+  echo "ERROR: scripts/collect-artifacts.sh 缺少 cmcc_rax3000m-emmc sysupgrade.bin 校验" >&2
+  exit 1
+}
 grep -q '^CONFIG_PACKAGE_bmgsw=y$' configs/devices/seed-ac2.config || {
   echo "ERROR: configs/devices/seed-ac2.config 缺少 CONFIG_PACKAGE_bmgsw=y" >&2
   exit 1
@@ -173,6 +181,7 @@ grep -qF 'msgstr "Turbo ACC"' scripts/integrate-turboacc.sh || {
 for feed_patch in \
   'msgstr "KMS 服务器"' \
   'patch-remove-leds.py' \
+  'patch-rax3000m-emmc.py' \
   '045-quiet-private-ext-ip-log.patch'; do
   grep -qF "${feed_patch}" scripts/patch-feeds.sh || {
     echo "ERROR: scripts/patch-feeds.sh 缺少关键补丁: ${feed_patch}" >&2

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# [INPUT]: 依赖 scripts/versions.env、scripts/patch-ttyd-menu.py 与 scripts/patch-remove-leds.py；参数为 <openwrt_dir>
-# [OUTPUT]: 更新 feeds、修补 Rust/OpenClash/libxcrypt/sbwml golang/ttyd/vlmcsd 标签、移除 LuCI LED 配置并降级 miniupnpd CGNAT 告警日志后执行 feeds install
+# [INPUT]: 依赖 scripts/versions.env、scripts/patch-ttyd-menu.py、scripts/patch-remove-leds.py 与 scripts/patch-rax3000m-emmc.py；参数为 <openwrt_dir>
+# [OUTPUT]: 更新 feeds、修补 Rust/OpenClash/libxcrypt/sbwml golang/ttyd/vlmcsd 标签、移除 LuCI LED 配置、降级 miniupnpd CGNAT 告警日志并注入 cmcc_rax3000m-emmc (.bin) 机型后执行 feeds install
 # [POS]: scripts/ 的 feeds 更新与已知构建缺陷修补器
 # [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 
@@ -101,6 +101,9 @@ else
   echo "ERROR: 未找到 miniupnpd 补丁目录: ${MINIUPNPD_PATCH_DIR}" >&2
   exit 1
 fi
+
+echo "=== Patch I: 注入 CMCC RAX3000M eMMC (hanwckf/Kwrt 7 分区 .bin) 机型 ==="
+python3 "${SCRIPT_DIR}/patch-rax3000m-emmc.py" "${OPENWRT_DIR}"
 
 echo "=== 2. 安装 feeds（应用补丁后生成干净包索引） ==="
 ./scripts/feeds install -a

@@ -20,7 +20,7 @@ case "${DEVICE}" in
     ;;
   rax3000m-emmc)
     PLATFORM="filogic"
-    DEVICE_SYMBOL="CONFIG_TARGET_mediatek_filogic_DEVICE_cmcc_rax3000m"
+    DEVICE_SYMBOL="CONFIG_TARGET_mediatek_filogic_DEVICE_cmcc_rax3000m-emmc"
     ;;
   x86-64)
     PLATFORM="x86_64"

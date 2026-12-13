@@ -25,12 +25,12 @@ case "${DEVICE}" in
     ;;
   rax3000m-emmc)
     TARGET_BIN="${OPENWRT_DIR}/bin/targets/mediatek/filogic"
-    PRIMARY="$(find "${TARGET_BIN}" -maxdepth 1 -type f -name '*cmcc_rax3000m*sysupgrade*.itb' -size +0c -print -quit)"
+    PRIMARY="$(find "${TARGET_BIN}" -maxdepth 1 -type f -name '*cmcc_rax3000m-emmc*sysupgrade*.bin' -size +0c -print -quit)"
     if [ -z "${PRIMARY}" ]; then
-      echo "ERROR: 未找到 CMCC RAX3000M eMMC sysupgrade.itb 镜像" >&2
+      echo "ERROR: 未找到 CMCC RAX3000M eMMC sysupgrade.bin 镜像" >&2
       exit 1
     fi
-    cp -f "${TARGET_BIN}"/*cmcc_rax3000m* "${OUT_DIR}/"
+    cp -f "${TARGET_BIN}"/*cmcc_rax3000m-emmc* "${OUT_DIR}/"
     ;;
   x86-64)
     TARGET_BIN="${OPENWRT_DIR}/bin/targets/x86/64"
