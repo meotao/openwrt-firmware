@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """
-[INPUT]: 接收单个参数 <package/maofan 根目录>，读取 maofan-data（Makefile/maofan-collector/snapshot.uc/collector.uc）与 luci-app-maofan（dashboard.js）
-[OUTPUT]: 修复 maofan-collector 0755 权限；优化 snapshot.uc conntrack 9s + accounting 15s 缓存；双端清洗 MTK PPE 32 位流量计数下溢；将 dashboard.js 首页轮询调为 6000ms
-[POS]: scripts/ 的 MaoFan 性能、统计清洗、轮询与权限修补工具，由 scripts/integrate-packages.sh 调用
+[INPUT]: 接收单个参数 <package/maofan 根目录>，读取 maofan-data（Makefile/maofan-collector/etc/config/maofan/snapshot.uc/collector.uc/upgrade.uc）与 luci-app-maofan（dashboard.js）
+[OUTPUT]: 修复 maofan-collector 0755 权限；优化 snapshot.uc conntrack 9s + accounting 15s 缓存；双端清洗 MTK PPE 32 位流量计数下溢；将 dashboard.js 首页轮询调为 6000ms；全链路屏蔽版本更新检查与在线覆盖升级
+[POS]: scripts/ 的 MaoFan 性能、统计清洗、轮询、更新屏蔽与权限修补工具，由 scripts/integrate-packages.sh 调用
 [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 """
 
@@ -136,9 +136,6 @@ OLD_COLLECTOR_ACCOUNTING_BLOCK = """\tlet totals = {};
 \t}
 \treturn totals;"""
 
-OLD_DASHBOARD_POLL = "schedule(myEpoch !== settingsEpoch ? 80 : 3000);"
-NEW_DASHBOARD_POLL = "schedule(myEpoch !== settingsEpoch ? 80 : 6000);"
-
 NEW_COLLECTOR_ACCOUNTING_BLOCK = """\tlet totals = {};
 \tconst U32_WRAP = 4294967296;
 \tconst clean_u32 = (bytes, pkts) => {
@@ -163,6 +160,99 @@ NEW_COLLECTOR_ACCOUNTING_BLOCK = """\tlet totals = {};
 
 OLD_DASHBOARD_POLL = "schedule(myEpoch !== settingsEpoch ? 80 : 3000);"
 NEW_DASHBOARD_POLL = "schedule(myEpoch !== settingsEpoch ? 80 : 6000);"
+
+OLD_CONFIG_UPDATE_BLOCK = """\toption update_check '1'
+\toption update_url 'https://mao.fan/openwrt/theme/latest.json'"""
+
+NEW_CONFIG_UPDATE_BLOCK = """\toption update_check '0'
+\toption update_url ''"""
+
+OLD_SNAPSHOT_UPDATE_BLOCK = """\tupdate: {
+\t\tenabled: (cfg.get('maofan', 'main', 'update_check') ?? '1') != '0',
+\t\turl: trim(cfg.get('maofan', 'main', 'update_url') ?? '') || 'https://mao.fan/openwrt/theme/latest.json'
+\t},"""
+
+NEW_SNAPSHOT_UPDATE_BLOCK = """\tupdate: {
+\t\tenabled: false,
+\t\turl: ''
+\t},"""
+
+OLD_SNAPSHOT_SETTINGS_UPDATE = "\t\tupdate_check: (cfg.get('maofan', 'main', 'update_check') ?? '1') != '0',"
+NEW_SNAPSHOT_SETTINGS_UPDATE = "\t\tupdate_check: false,"
+
+OLD_UPGRADE_START_BLOCK = """if (action == 'start') {
+\tlet req = {};"""
+
+NEW_UPGRADE_START_BLOCK = """if (action == 'start') {
+\treply({ ok: false, error: '当前固件内置定制补丁版 MaoFan，已禁用在线覆盖升级（请随固件统一更新）' });
+\tlet req = {};"""
+
+OLD_DASHBOARD_MAYBE_CHECK = """\tfunction maybeCheckUpdate(cfgObj) {
+\t\tif (updateChecked || !cfgObj || cfgObj.enabled === false || !cfgObj.url)
+\t\t\treturn;
+\t\tupdateChecked = true;
+\t\tvar url = String(cfgObj.url).trim();
+\t\tif (!/^https?:\\/\\//i.test(url))
+\t\t\treturn;
+
+\t\tvar nowMs = Date.now();
+\t\ttry {
+\t\t\tvar cachedRaw = localStorage.getItem('maofan-update-cache');
+\t\t\tif (cachedRaw) {
+\t\t\t\tvar cached = JSON.parse(cachedRaw);
+\t\t\t\tif (cached && cached.url === url && (nowMs - (cached.ts || 0)) < 86400000) {
+\t\t\t\t\tif (cached.info)
+\t\t\t\t\t\tapplyUpdateInfo(cached.info);
+\t\t\t\t\treturn;
+\t\t\t\t}
+\t\t\t}
+\t\t} catch (e) {}
+
+\t\tif (typeof fetch !== 'function')
+\t\t\treturn;
+
+\t\tsetTimeout(function() {
+\t\t\tif (stopped)
+\t\t\t\treturn;
+\t\t\tfetchUpdateInfo(url).then(function(info) {
+\t\t\t\tif (info && !stopped)
+\t\t\t\t\tapplyUpdateInfo(info);
+\t\t\t}).catch(function() {
+\t\t\t\t// Quietly ignore offline / 404 / timeout without disturbing the user
+\t\t\t});
+\t\t}, 1500);
+\t}"""
+
+NEW_DASHBOARD_MAYBE_CHECK = """\tfunction maybeCheckUpdate(cfgObj) {
+\t\tupdateChecked = true;
+\t\ttry { localStorage.removeItem('maofan-update-cache'); } catch (e) {}
+\t\tif (ui && ui.updatePill)
+\t\t\tui.updatePill.style.display = 'none';
+\t}"""
+
+OLD_DASHBOARD_SETTINGS_BODY = """\t\t\tmakeField('登录页壁纸模式', [wpSelect]),
+\t\t\tupdLabel,
+\t\t\tmsgEl"""
+
+NEW_DASHBOARD_SETTINGS_BODY = """\t\t\tmakeField('登录页壁纸模式', [wpSelect]),
+\t\t\tmsgEl"""
+
+OLD_DASHBOARD_FOOT_META = """\t\tvar footMeta = add(el('div', 'mf-set-foot-meta'), [
+\t\t\tadd(el('span', 'mf-set-ver-group'), [ghLink, verMeta]),
+\t\t\tel('span', 'mf-set-sep', '·'),
+\t\t\tcheckUpdBtn,
+\t\t\tel('span', 'mf-set-sep', '·'),
+\t\t\tsponsorLink
+\t\t]);"""
+
+NEW_DASHBOARD_FOOT_META = """\t\tvar footMeta = add(el('div', 'mf-set-foot-meta'), [
+\t\t\tadd(el('span', 'mf-set-ver-group'), [ghLink, verMeta]),
+\t\t\tel('span', 'mf-set-sep', '·'),
+\t\t\tsponsorLink
+\t\t]);"""
+
+OLD_DASHBOARD_SAVE_UPDATE = "\t\t\t\t\tupdate_check: !!updCheck.checked"
+NEW_DASHBOARD_SAVE_UPDATE = "\t\t\t\t\tupdate_check: false"
 
 
 def patch_collector_permissions(pkg_dir: Path) -> None:
@@ -215,8 +305,54 @@ def patch_snapshot_conntrack(pkg_dir: Path) -> None:
         else:
             raise SystemExit(f"ERROR: {snap} 未命中预期 accounting 锚点，拒绝静默跳过")
 
+        if NEW_SNAPSHOT_UPDATE_BLOCK in text:
+            print(f"  [snapshot] update block already disabled: {snap}")
+        elif OLD_SNAPSHOT_UPDATE_BLOCK in text:
+            text = text.replace(OLD_SNAPSHOT_UPDATE_BLOCK, NEW_SNAPSHOT_UPDATE_BLOCK, 1)
+            changed = True
+            print(f"  [snapshot] disabled update check metadata: {snap}")
+        else:
+            raise SystemExit(f"ERROR: {snap} 未命中预期 update 锚点，拒绝静默跳过")
+
+        if NEW_SNAPSHOT_SETTINGS_UPDATE in text:
+            print(f"  [snapshot] settings.update_check already disabled: {snap}")
+        elif OLD_SNAPSHOT_SETTINGS_UPDATE in text:
+            text = text.replace(OLD_SNAPSHOT_SETTINGS_UPDATE, NEW_SNAPSHOT_SETTINGS_UPDATE, 1)
+            changed = True
+            print(f"  [snapshot] forced settings.update_check = false: {snap}")
+        else:
+            raise SystemExit(f"ERROR: {snap} 未命中预期 settings.update_check 锚点，拒绝静默跳过")
+
         if changed:
             snap.write_text(text, encoding="utf-8")
+
+
+def patch_disable_updates_backend(pkg_dir: Path) -> None:
+    cfg_files = [p for p in pkg_dir.rglob("maofan") if p.is_file() and p.parent.name == "config"]
+    if not cfg_files:
+        raise SystemExit(f"ERROR: 未在 {pkg_dir} 中找到 etc/config/maofan")
+    for cfg in cfg_files:
+        text = cfg.read_text(encoding="utf-8")
+        if NEW_CONFIG_UPDATE_BLOCK in text:
+            print(f"  [config] update_check already disabled: {cfg}")
+        elif OLD_CONFIG_UPDATE_BLOCK in text:
+            cfg.write_text(text.replace(OLD_CONFIG_UPDATE_BLOCK, NEW_CONFIG_UPDATE_BLOCK, 1), encoding="utf-8")
+            print(f"  [config] disabled default update_check & update_url: {cfg}")
+        else:
+            raise SystemExit(f"ERROR: {cfg} 未命中预期 update_check/update_url 锚点，拒绝静默跳过")
+
+    upgrade_files = list(pkg_dir.rglob("upgrade.uc"))
+    if not upgrade_files:
+        raise SystemExit(f"ERROR: 未在 {pkg_dir} 中找到 upgrade.uc")
+    for upg in upgrade_files:
+        text = upg.read_text(encoding="utf-8")
+        if NEW_UPGRADE_START_BLOCK in text:
+            print(f"  [upgrade] online upgrade already blocked: {upg}")
+        elif OLD_UPGRADE_START_BLOCK in text:
+            upg.write_text(text.replace(OLD_UPGRADE_START_BLOCK, NEW_UPGRADE_START_BLOCK, 1), encoding="utf-8")
+            print(f"  [upgrade] blocked online overwrite upgrade in upgrade.uc: {upg}")
+        else:
+            raise SystemExit(f"ERROR: {upg} 未命中预期 upgrade start 锚点，拒绝静默跳过")
 
 
 def patch_collector_accounting(pkg_dir: Path) -> None:
@@ -240,13 +376,33 @@ def patch_dashboard_poll(app_dir: Path) -> None:
         raise SystemExit(f"ERROR: 未在 {app_dir} 中找到 dashboard.js")
     for dash in dashboards:
         text = dash.read_text(encoding="utf-8")
+        changed = False
         if NEW_DASHBOARD_POLL in text:
             print(f"  [dashboard] poll interval already 6000ms: {dash}")
-            continue
-        if OLD_DASHBOARD_POLL not in text:
+        elif OLD_DASHBOARD_POLL in text:
+            text = text.replace(OLD_DASHBOARD_POLL, NEW_DASHBOARD_POLL, 1)
+            changed = True
+            print(f"  [dashboard] patched poll interval 3000ms -> 6000ms: {dash}")
+        else:
             raise SystemExit(f"ERROR: {dash} 未命中预期 3000ms 轮询锚点，拒绝静默跳过")
-        dash.write_text(text.replace(OLD_DASHBOARD_POLL, NEW_DASHBOARD_POLL, 1), encoding="utf-8")
-        print(f"  [dashboard] patched poll interval 3000ms -> 6000ms: {dash}")
+
+        for label, old_blk, new_blk in (
+            ("maybeCheckUpdate no-op", OLD_DASHBOARD_MAYBE_CHECK, NEW_DASHBOARD_MAYBE_CHECK),
+            ("hide settings update toggle", OLD_DASHBOARD_SETTINGS_BODY, NEW_DASHBOARD_SETTINGS_BODY),
+            ("hide settings check-update button", OLD_DASHBOARD_FOOT_META, NEW_DASHBOARD_FOOT_META),
+            ("force save update_check=false", OLD_DASHBOARD_SAVE_UPDATE, NEW_DASHBOARD_SAVE_UPDATE),
+        ):
+            if new_blk in text:
+                print(f"  [dashboard] already patched ({label}): {dash}")
+            elif old_blk in text:
+                text = text.replace(old_blk, new_blk, 1)
+                changed = True
+                print(f"  [dashboard] patched ({label}): {dash}")
+            else:
+                raise SystemExit(f"ERROR: {dash} 未命中预期更新屏蔽锚点 ({label})，拒绝静默跳过")
+
+        if changed:
+            dash.write_text(text, encoding="utf-8")
 
 
 def main() -> None:
@@ -261,9 +417,10 @@ def main() -> None:
     print(f"Patching MaoFan packages: {root_dir}")
     patch_collector_permissions(data_dir)
     patch_snapshot_conntrack(data_dir)
+    patch_disable_updates_backend(data_dir)
     patch_collector_accounting(data_dir)
     patch_dashboard_poll(app_dir)
-    print("✓ MaoFan 权限、缓存、32 位回绕清洗与 6000ms 轮询补丁完成")
+    print("✓ MaoFan 权限、缓存、32 位回绕清洗、6000ms 轮询与屏蔽更新补丁完成")
 
 
 if __name__ == "__main__":
