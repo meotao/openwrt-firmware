@@ -1,5 +1,5 @@
-project: openwrt-firmware (25.12-x86-64) - x86-64 专用 ImmortalWrt 25.12.1 固件构建分支（零内核补丁 + FlowCone 0.2.7 + 原生 fw4 软卸载 + BBR + 引用 openwrt-common）
-stack: ImmortalWrt 25.12.1 (974af2e) + Linux 6.12.94 + APK + GitHub Actions + Bash + OpenWrt Kconfig + FlowCone 0.2.7 (Rust/aya eBPF TCX) + openwrt-common (MaoFan v1.3.0 / OpenSurge v0.3.1)
+project: openwrt-firmware (25.12-x86-64) - x86-64 专用官方 ImmortalWrt 25.12.2 固件构建分支（零内核补丁 + FlowCone 0.2.7 + 原生 fw4 软卸载 + BBR + 引用 openwrt-common）
+stack: ImmortalWrt v25.12.2 (4fc16f2) + Linux 6.12.103 + APK + GitHub Actions + Bash + OpenWrt Kconfig + FlowCone 0.2.7 (Rust/aya eBPF TCX) + openwrt-common (MaoFan v1.3.0 / OpenSurge v0.3.1)
 directory:
   .github/: GitHub Actions 单机型编译与自动发布工作流（1 个子目录：workflows/）
   configs/: x86-64 精简 Kconfig 配置（platform.config / device.config），构建期叠加 openwrt-common/configs/common-apps.config

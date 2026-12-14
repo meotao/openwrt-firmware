@@ -2,7 +2,7 @@ module: scripts/
 level: L2
 parent: ../CLAUDE.md
 members:
-  versions.env: x86-64 分支版本锚点（COMMON_REF / ImmortalWrt 25.12.1 / FlowCone 0.2.7 / x86-64 Vermagic）
+  versions.env: x86-64 分支版本锚点（COMMON_REF / 官方 ImmortalWrt v25.12.2 / FlowCone 0.2.7 / x86-64 Vermagic）
   common-lib.sh: 公共仓路径解析辅助函数（COMMON_LOCAL_DIR -> common/ -> ../openwrt-common）
   integrate-flowcone.sh: 锁定检出 FlowCone 0.2.7，注入 flowcone/nat6/luci-app-flowcone 与内联 Rust/eBPF 源码树
   patch-feeds.sh: 执行 feeds update、调用 openwrt-common 公共 feeds 补丁并执行 feeds install

@@ -124,11 +124,11 @@ jobs:
           rustc --version
           cargo --version
 
-      - name: 克隆 ImmortalWrt 25.12.1 锁定基线（零内核补丁）
+      - name: 克隆官方 ImmortalWrt v25.12.2 锁定基线（零内核补丁）
         working-directory: ${{ env.WORKSPACE }}
         run: |
           source "$GITHUB_WORKSPACE/scripts/versions.env"
-          git clone --branch "$IMMORTALWRT_BRANCH" "$IMMORTALWRT_REPO" openwrt
+          git clone --depth=1 --branch "$IMMORTALWRT_BRANCH" "$IMMORTALWRT_REPO" openwrt
           cd openwrt
           git checkout "$IMMORTALWRT_COMMIT"
 
@@ -230,8 +230,8 @@ jobs:
           name: "25.12 x86-64 Generic (${{ steps.tag.outputs.release_date }})"
           fail_on_unmatched_files: true
           body: |
-            ## ImmortalWrt 25.12.1 (APK / Linux 6.12) + OpenSurge v0.3.1 + MaoFan ${{ steps.tag.outputs.maofan_tag }} + FlowCone ${{ steps.tag.outputs.flowcone_ver }} (x86-64 Generic)
-            - **源码**: BeeconMini/immortalwrt `25.12.1` (`${{ steps.tag.outputs.immortalwrt_commit }}`，零内核补丁、原生 `fw4`) | 内核 6.12.94 | 包管理器 `apk` | 公共仓 `openwrt-common@${{ steps.tag.outputs.common_ref }}`
+            ## ImmortalWrt 25.12.2 (APK / Linux 6.12.103) + OpenSurge v0.3.1 + MaoFan ${{ steps.tag.outputs.maofan_tag }} + FlowCone ${{ steps.tag.outputs.flowcone_ver }} (x86-64 Generic)
+            - **源码**: 官方 `immortalwrt/immortalwrt` `v25.12.2` (`${{ steps.tag.outputs.immortalwrt_commit }}`，零内核补丁、原生 `fw4`) | 内核 6.12.103 | 包管理器 `apk` | 公共仓 `openwrt-common@${{ steps.tag.outputs.common_ref }}`
             - **加速与 NAT**: **FlowCone `${{ steps.tag.outputs.flowcone_ver }}`** (`${{ steps.tag.outputs.flowcone_ref }}`，基于 eBPF TCX 双栈 Full-Cone NAT，默认开启 IPv4、IPv6 按需启用) + 原生 `fw4` 软件流表卸载 + 原生 `kmod-tcp-bbr` (`sysctl` 启用 BBR)，彻底移除 TurboACC
             - **主题**: MaoFan `${{ steps.tag.outputs.maofan_tag }}`（性能缓存、u32 回绕清洗、6s–10s 轮询与全链路屏蔽在线更新）
             - **代理**: OpenSurge Router `v0.3.1` (`${{ steps.tag.outputs.opensurge_ref }}`，预集成 4 份 Geodata + Cats-Team 广告规则 + 分流保护预置) + OpenClash（备份默认禁用）

@@ -83,13 +83,14 @@ for sym in \
     exit 1
   }
 done
-if grep -rnE 'CONFIG_PACKAGE_(luci-app-turboacc|kmod-nft-fullcone|kmod-shortcut-fe).*(=y)' configs/; then
-  echo "ERROR: x86-64 分支不得启用 TurboACC / nft-fullcone / SFE" >&2
+if grep -rnE 'CONFIG_PACKAGE_(luci-app-turboacc|kmod-shortcut-fe).*(=y)' configs/; then
+  echo "ERROR: x86-64 分支不得启用 TurboACC / SFE" >&2
   exit 1
 fi
 for accel_rule in \
   "flow_offloading='1'" \
   "flow_offloading_hw='0'" \
+  "fullcone='0'" \
   "nat6='0'" \
   "enable_v4='1'" \
   "enable_v6='0'"; do

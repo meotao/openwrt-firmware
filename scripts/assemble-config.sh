@@ -78,7 +78,6 @@ FORBIDDEN_SYMBOLS=(
   "CONFIG_PACKAGE_kmod-oaf"
   "CONFIG_PACKAGE_appfilter"
   "CONFIG_PACKAGE_luci-app-turboacc"
-  "CONFIG_PACKAGE_kmod-nft-fullcone"
   "CONFIG_PACKAGE_kmod-shortcut-fe"
   "CONFIG_PACKAGE_rust"
   "CONFIG_RUBY_ENABLE_YJIT"
