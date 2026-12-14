@@ -119,7 +119,7 @@ l2_dirs = [root / ".github", root / "configs", root / "files", root / "scripts"]
 for d in l2_dirs:
     l2_text = (d / "CLAUDE.md").read_text(encoding="utf-8")
     for child in sorted(d.iterdir()):
-        if child.name == "CLAUDE.md" or child.name.startswith("."):
+        if child.name in ("CLAUDE.md", "__pycache__") or child.name.startswith("."):
             continue
         marker = f"{child.name}/" if child.is_dir() else child.name
         assert marker in l2_text, f"{d}/CLAUDE.md 未登记成员: {marker}"
