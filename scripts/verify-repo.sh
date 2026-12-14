@@ -24,7 +24,7 @@ done
 for posix_file in files/etc/uci-defaults/*; do
   sh -n "${posix_file}"
 done
-python3 -m py_compile scripts/patch-rax3000m-emmc.py
+python3 -B -c 'import ast, sys; [ast.parse(open(p, encoding="utf-8").read(), p) for p in sys.argv[1:]]' scripts/patch-rax3000m-emmc.py
 echo "✓ 语法检查通过"
 
 echo "=== [2/5] GitHub Actions YAML 与自动 Release 门禁检查 ==="
@@ -123,7 +123,7 @@ l2_dirs = [root / ".github", root / "configs", root / "files", root / "scripts"]
 for d in l2_dirs:
     l2_text = (d / "CLAUDE.md").read_text(encoding="utf-8")
     for child in sorted(d.iterdir()):
-        if child.name == "CLAUDE.md" or child.name.startswith("."):
+        if child.name in ("CLAUDE.md", "__pycache__") or child.name.startswith("."):
             continue
         marker = f"{child.name}/" if child.is_dir() else child.name
         assert marker in l2_text, f"{d}/CLAUDE.md 未登记成员: {marker}"
