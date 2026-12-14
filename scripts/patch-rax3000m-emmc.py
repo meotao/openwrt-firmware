@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 [INPUT]: 接收单个参数 <openwrt_dir>，读取 target/linux/mediatek/ 下的 filogic.mk、02_network、11-mt76-caldata 与 platform.sh
-[OUTPUT]: 向 ImmortalWrt 25.12.1 注入适配 hanwckf/Kwrt 7 分区不死 U-Boot 的 cmcc_rax3000m-emmc 机型定义、独立 DTS 与 sysupgrade.bin 升级逻辑
+[OUTPUT]: 向官方 ImmortalWrt 25.12.2 注入适配 hanwckf/Kwrt 7 分区不死 U-Boot 的 cmcc_rax3000m-emmc 机型定义、独立 DTS 与 sysupgrade.bin 升级逻辑
 [POS]: scripts/ 的 CMCC RAX3000M eMMC (.bin) 机型注入器，由 scripts/patch-feeds.sh 调用
 [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 """
@@ -162,13 +162,23 @@ PLATFORM_UPGRADE_REPLACE = """\tairpi,ap3000m|\\
 \tcmcc,rax3000m-emmc|\\
 \tglinet,gl-mt2500|\\"""
 
-PLATFORM_COPY_ANCHOR = """\tairpi,ap3000m|\\
+PLATFORM_COPY_ANCHOR = """platform_copy_config() {
+\tcase "$(board_name)" in
+\tacer,predator-w6|\\
+\tacer,predator-w6d|\\
+\tacer,vero-w6m|\\
+\tairpi,ap3000m|\\
 \tarcadyan,mozart|\\
-\tbeeconmini,seed-ac1|\\"""
-PLATFORM_COPY_REPLACE = """\tairpi,ap3000m|\\
+\tglinet,gl-mt2500|\\"""
+PLATFORM_COPY_REPLACE = """platform_copy_config() {
+\tcase "$(board_name)" in
+\tacer,predator-w6|\\
+\tacer,predator-w6d|\\
+\tacer,vero-w6m|\\
+\tairpi,ap3000m|\\
 \tarcadyan,mozart|\\
 \tcmcc,rax3000m-emmc|\\
-\tbeeconmini,seed-ac1|\\"""
+\tglinet,gl-mt2500|\\"""
 
 
 def patch_once(path: Path, anchor: str, replacement: str, marker: str) -> None:
