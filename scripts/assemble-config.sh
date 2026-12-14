@@ -1,41 +1,24 @@
 #!/usr/bin/env bash
-# [INPUT]: 依赖 configs/platforms/*、configs/common/*、configs/devices/*；参数为 <openwrt_dir> <device> [enable_sfe]
-# [OUTPUT]: 生成最终 <openwrt_dir>/.config，执行 make defconfig 并做正向必选与反向禁包硬断言
-# [POS]: scripts/ 的配置合成与编译前门禁脚本
+# [INPUT]: 依赖 configs/{platform,device,sfe}.config 与 openwrt-common/configs/common-apps.config；参数为 <openwrt_dir> [enable_sfe]
+# [OUTPUT]: 生成 RAX3000M eMMC 最终 <openwrt_dir>/.config，执行 make defconfig 并做正向必选与反向禁包硬断言
+# [POS]: 25.12-rax3000m-emmc 分支的配置合成与编译前门禁脚本
 # [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
+# shellcheck source=scripts/common-lib.sh
+source "${SCRIPT_DIR}/common-lib.sh"
+COMMON_DIR="$(resolve_common_dir "${REPO_ROOT}")"
 
-OPENWRT_DIR="$(cd "${1:?Usage: assemble-config.sh <openwrt_dir> <seed-ac2|rax3000m-emmc|x86-64> [true|false]}" && pwd)"
-DEVICE="${2:?Usage: assemble-config.sh <openwrt_dir> <seed-ac2|rax3000m-emmc|x86-64> [true|false]}"
-ENABLE_SFE="${3:-true}"
+OPENWRT_DIR="$(cd "${1:?Usage: assemble-config.sh <openwrt_dir> [true|false]}" && pwd)"
+ENABLE_SFE="${2:-false}"
 
-case "${DEVICE}" in
-  seed-ac2)
-    PLATFORM="filogic"
-    DEVICE_SYMBOL="CONFIG_TARGET_mediatek_filogic_DEVICE_beeconmini_seed-ac2"
-    ;;
-  rax3000m-emmc)
-    PLATFORM="filogic"
-    DEVICE_SYMBOL="CONFIG_TARGET_mediatek_filogic_DEVICE_cmcc_rax3000m-emmc"
-    ;;
-  x86-64)
-    PLATFORM="x86_64"
-    DEVICE_SYMBOL="CONFIG_TARGET_x86_64_DEVICE_generic"
-    ;;
-  *)
-    echo "ERROR: 不支持的设备标识: ${DEVICE}" >&2
-    exit 1
-    ;;
-esac
-
-PLATFORM_CFG="${REPO_ROOT}/configs/platforms/${PLATFORM}.config"
-COMMON_CFG="${REPO_ROOT}/configs/common/base.config"
-DEVICE_CFG="${REPO_ROOT}/configs/devices/${DEVICE}.config"
-SFE_CFG="${REPO_ROOT}/configs/common/sfe.config"
+PLATFORM_CFG="${REPO_ROOT}/configs/platform.config"
+COMMON_CFG="${COMMON_DIR}/configs/common-apps.config"
+DEVICE_CFG="${REPO_ROOT}/configs/device.config"
+SFE_CFG="${REPO_ROOT}/configs/sfe.config"
 
 for f in "${PLATFORM_CFG}" "${COMMON_CFG}" "${DEVICE_CFG}"; do
   test -f "${f}" || { echo "ERROR: 缺少配置文件 ${f}" >&2; exit 1; }
@@ -57,11 +40,13 @@ cd "${OPENWRT_DIR}"
 
 make defconfig
 
-echo "=== 正向必选门禁校验 ==="
+echo "=== 正向必选门禁校验 (RAX3000M eMMC) ==="
 REQUIRED_SYMBOLS=(
-  "${DEVICE_SYMBOL}"
+  "CONFIG_TARGET_mediatek_filogic_DEVICE_cmcc_rax3000m-emmc"
   "CONFIG_USE_APK"
   "CONFIG_USE_LLVM_HOST"
+  "CONFIG_PACKAGE_kmod-mt7915e"
+  "CONFIG_PACKAGE_wpad-openssl"
   "CONFIG_PACKAGE_dnsmasq-full"
   "CONFIG_PACKAGE_luci-app-package-manager"
   "CONFIG_PACKAGE_luci-theme-maofan"
@@ -76,11 +61,6 @@ REQUIRED_SYMBOLS=(
   "CONFIG_PACKAGE_kmod-nft-fullcone"
   "CONFIG_PACKAGE_kmod-tcp-bbr"
 )
-if [ "${DEVICE}" = "seed-ac2" ]; then
-  REQUIRED_SYMBOLS+=(
-    "CONFIG_PACKAGE_bmgsw"
-  )
-fi
 if [ "${ENABLE_SFE}" = "true" ]; then
   REQUIRED_SYMBOLS+=(
     "CONFIG_PACKAGE_kmod-shortcut-fe"
@@ -95,7 +75,7 @@ for sym in "${REQUIRED_SYMBOLS[@]}"; do
   fi
 done
 
-echo "=== 反向禁包门禁校验 ==="
+echo "=== 反向禁包门禁校验 (RAX3000M eMMC) ==="
 FORBIDDEN_SYMBOLS=(
   "CONFIG_PACKAGE_quickstart"
   "CONFIG_PACKAGE_luci-app-quickstart"
@@ -109,19 +89,14 @@ FORBIDDEN_SYMBOLS=(
   "CONFIG_PACKAGE_appfilter"
   "CONFIG_RUBY_ENABLE_YJIT"
   "CONFIG_USE_LLVM_BUILD"
+  "CONFIG_PACKAGE_bmgsw"
+  "CONFIG_PACKAGE_flowcone"
 )
-if [ "${DEVICE}" = "seed-ac2" ]; then
-  FORBIDDEN_SYMBOLS+=(
-    "CONFIG_PACKAGE_wpad-openssl"
-    "CONFIG_PACKAGE_wpad-basic-mbedtls"
-    "CONFIG_PACKAGE_hostapd-common"
-  )
-fi
 for sym in "${FORBIDDEN_SYMBOLS[@]}"; do
   if grep -q "^${sym}=y$" .config; then
-    echo "ERROR: 已删除包重新渗入最终配置: ${sym}=y" >&2
+    echo "ERROR: 已删除或冲突包重新渗入最终配置: ${sym}=y" >&2
     exit 1
   fi
 done
 
-echo "✓ 配置合成与硬门禁校验通过 (device=${DEVICE}, platform=${PLATFORM}, sfe=${ENABLE_SFE})"
+echo "✓ RAX3000M eMMC 配置合成与硬门禁校验通过 (sfe=${ENABLE_SFE})"
