@@ -1,11 +1,11 @@
-project: openwrt-firmware - 基于 ImmortalWrt 25.12.1 (Linux 6.12.94 / APK) 的多机型 OpenWrt 固件构建工程，集成 MaoFan 主题、OpenSurge + OpenClash 共存与 Linux 6.12 锁版 TurboACC
-stack: ImmortalWrt 25.12.1 (974af2e) + Linux 6.12.94 + APK + GitHub Actions + Bash + Python 3 + OpenWrt Kconfig + MaoFan v1.2.0 + OpenSurge v0.3.1 + bmgsw v1.1.0
+project: openwrt-firmware (25.12-x86-64) - x86-64 专用 ImmortalWrt 25.12.1 固件构建分支（零内核补丁 + FlowCone 0.2.7 + 原生 fw4 软卸载 + BBR + 引用 openwrt-common）
+stack: ImmortalWrt 25.12.1 (974af2e) + Linux 6.12.94 + APK + GitHub Actions + Bash + OpenWrt Kconfig + FlowCone 0.2.7 (Rust/aya eBPF TCX) + openwrt-common (MaoFan v1.3.0 / OpenSurge v0.3.1)
 directory:
-  .github/: GitHub Actions 工作流编排（1 个子目录：workflows/）
-  configs/: 正交三层 OpenWrt Kconfig 配置（3 个子目录：common/、platforms/、devices/）
-  files/: 固件 rootfs 覆盖文件、uci-defaults 钩子、sysctl 调优、hotplug 触发器与双模（APK/OPKG）软件源自动选源组件（2 个子目录：etc/、usr/）
-  scripts/: 源码集成、MaoFan 补丁、OpenSurge 预置资产集成、Feeds 修补、配置合成、产物收集与仓库校验门禁脚本
+  .github/: GitHub Actions 单机型编译与自动发布工作流（1 个子目录：workflows/）
+  configs/: x86-64 精简 Kconfig 配置（platform.config / device.config），构建期叠加 openwrt-common/configs/common-apps.config
+  files/: x86-64 专属加速与 BBR 默认态钩子（etc/uci-defaults/94-accel-defaults 与 etc/sysctl.d/99-x86-bbr.conf）
+  scripts/: 公共仓定位、FlowCone 0.2.7 集成、Feeds/默认态/配置合成、产物收集与门禁脚本
 config:
-  scripts/versions.env: 全仓唯一锁版与平台 Vermagic 常量清单
-  .github/workflows/build-firmware.yml: 仓库门禁校验与三机型参数化编译发布工作流
-  scripts/verify-repo.sh: 本地与 CI 共用的语法、包集合、锁版与文档同构门禁入口
+  scripts/versions.env: 设备分支锁版锚点（COMMON_REF / ImmortalWrt 25.12.1 / FlowCone 0.2.7 / x86-64 Vermagic）
+  .github/workflows/build-firmware.yml: x86-64 门禁校验与自动发布工作流（含宿主机 Rust stable + musl 准备）
+  scripts/verify-repo.sh: 联动 openwrt-common 门禁与本分支静态/锁版/FlowCone/零 TurboACC/GEB 校验入口

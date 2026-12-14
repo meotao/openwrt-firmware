@@ -1,29 +1,12 @@
-name: Build OpenWrt Firmware
+name: Build x86-64 Firmware (25.12 + FlowCone)
 
 on:
   push:
-    branches: [main, openwrt-25.12, dev]
+    branches: [25.12-x86-64]
   pull_request:
+    branches: [25.12-x86-64]
   workflow_dispatch:
     inputs:
-      target:
-        description: '目标编译机型（默认先构建 SEED AC2，支持扩展 RAX3000M eMMC 与 x86-64）'
-        required: true
-        default: 'seed-ac2'
-        type: choice
-        options:
-          - 'seed-ac2'
-          - 'rax3000m-emmc'
-          - 'x86-64'
-          - 'all'
-      enable_sfe:
-        description: '启用 TurboACC Shortcut-FE (SFE，与 MTK 硬件卸载/OpenSurge 共存默认关闭)'
-        required: false
-        default: 'false'
-        type: choice
-        options:
-          - 'false'
-          - 'true'
       publish_release:
         description: '编译成功后自动发布 GitHub Release'
         required: false
@@ -45,59 +28,35 @@ permissions:
 
 jobs:
   verify:
-    name: 仓库门禁校验与矩阵规划
+    name: x86-64 仓库与公共仓门禁校验
     runs-on: ubuntu-22.04
-    outputs:
-      matrix: ${{ steps.plan.outputs.matrix }}
     steps:
-      - name: 检出仓库
+      - name: 检出本分支
         uses: actions/checkout@v4.2.2
+
+      - name: 读取公共仓锁版 Commit
+        id: common_meta
+        run: |
+          source scripts/versions.env
+          echo "ref=${COMMON_REF}" >> "$GITHUB_OUTPUT"
+
+      - name: 检出公共组件仓 (openwrt-common)
+        uses: actions/checkout@v4.2.2
+        with:
+          repository: meotao/openwrt-common
+          ref: ${{ steps.common_meta.outputs.ref }}
+          ssh-key: ${{ secrets.COMMON_DEPLOY_KEY }}
+          path: common
 
       - name: 执行仓库门禁脚本
         run: bash scripts/verify-repo.sh
 
-      - name: 生成目标机型构建矩阵
-        id: plan
-        env:
-          TARGET_INPUT: ${{ github.event.inputs.target || 'seed-ac2' }}
-        run: |
-          python3 - <<'PY' >> "$GITHUB_OUTPUT"
-          import json, os
-
-          devices = {
-              "seed-ac2": {
-                  "device": "seed-ac2",
-                  "platform": "filogic",
-                  "label": "BeeconMini SEED AC2",
-                  "tag_prefix": "SEED-AC2",
-              },
-              "rax3000m-emmc": {
-                  "device": "rax3000m-emmc",
-                  "platform": "filogic",
-                  "label": "CMCC RAX3000M eMMC",
-                  "tag_prefix": "RAX3000M-EMMC",
-              },
-              "x86-64": {
-                  "device": "x86-64",
-                  "platform": "x86_64",
-                  "label": "x86-64 Generic",
-                  "tag_prefix": "X86-64",
-              },
-          }
-          selected = os.environ["TARGET_INPUT"]
-          include = list(devices.values()) if selected == "all" else [devices[selected]]
-          print("matrix=" + json.dumps({"include": include}, separators=(",", ":")))
-          PY
-
   build:
-    name: 编译 ${{ matrix.label }}
+    name: 编译 x86-64 Generic (25.12 + FlowCone)
     needs: verify
     if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-22.04
     timeout-minutes: 360
-    strategy:
-      fail-fast: false
-      matrix: ${{ fromJson(needs.verify.outputs.matrix) }}
 
     steps:
       - name: 释放磁盘空间（保留 swap 与 tool-cache）
@@ -111,8 +70,22 @@ jobs:
           docker-images: true
           swap-storage: false
 
-      - name: 检出本仓库
+      - name: 检出本分支
         uses: actions/checkout@v4.2.2
+
+      - name: 读取公共仓锁版 Commit
+        id: common_meta
+        run: |
+          source scripts/versions.env
+          echo "ref=${COMMON_REF}" >> "$GITHUB_OUTPUT"
+
+      - name: 检出公共组件仓 (openwrt-common)
+        uses: actions/checkout@v4.2.2
+        with:
+          repository: meotao/openwrt-common
+          ref: ${{ steps.common_meta.outputs.ref }}
+          ssh-key: ${{ secrets.COMMON_DEPLOY_KEY }}
+          path: common
 
       - name: 安装 Ubuntu 编译依赖
         env:
@@ -138,7 +111,20 @@ jobs:
           sudo mkdir -p "$WORKSPACE"
           sudo chown "$USER:$GROUPS" "$WORKSPACE"
 
-      - name: 克隆 ImmortalWrt 25.12.1 锁定基线
+      - name: 准备宿主机 Rust 稳定版与 musl 目标 (FlowCone 守护进程，Rust Edition 2024)
+        run: |
+          export PATH="$HOME/.cargo/bin:$PATH"
+          if ! command -v rustup >/dev/null 2>&1; then
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
+          fi
+          rustup update stable --no-self-update
+          rustup default stable
+          rustup target add x86_64-unknown-linux-musl
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          rustc --version
+          cargo --version
+
+      - name: 克隆 ImmortalWrt 25.12.1 锁定基线（零内核补丁）
         working-directory: ${{ env.WORKSPACE }}
         run: |
           source "$GITHUB_WORKSPACE/scripts/versions.env"
@@ -146,18 +132,15 @@ jobs:
           cd openwrt
           git checkout "$IMMORTALWRT_COMMIT"
 
-      - name: 整合 Linux 6.12 锁定版 TurboACC
-        run: |
-          bash scripts/integrate-turboacc.sh \
-            "$WORKSPACE/openwrt" \
-            "${{ github.event.inputs.enable_sfe || 'false' }}"
+      - name: 整合锁定版 FlowCone (eBPF TCX Full-Cone NAT)
+        run: bash scripts/integrate-flowcone.sh "$WORKSPACE/openwrt"
 
-      - name: 整合 MaoFan 主题（含权限与性能补丁）与 OpenSurge
+      - name: 整合公共包 (MaoFan v1.3.0 补丁版 + OpenSurge v0.3.1)
         env:
           OPENSURGE_DEPLOY_KEY: ${{ secrets.OPENSURGE_DEPLOY_KEY }}
           OPENSURGE_REPO_TOKEN: ${{ secrets.OPENSURGE_REPO_TOKEN }}
         run: |
-          bash scripts/integrate-packages.sh "$WORKSPACE/openwrt"
+          bash common/scripts/integrate-common-packages.sh "$WORKSPACE/openwrt"
 
       - name: 读取 OpenSurge 锁定 Go 版本
         id: go_meta
@@ -171,19 +154,14 @@ jobs:
           go-version: ${{ steps.go_meta.outputs.version }}
           cache: false
 
-      - name: 更新 feeds 并应用已知 Bug 补丁
+      - name: 更新 feeds 并应用公共补丁
         run: bash scripts/patch-feeds.sh "$WORKSPACE/openwrt"
 
-      - name: 注入默认配置、内核调优、预置 Geodata/广告规则与平台 Vermagic
-        run: |
-          bash scripts/apply-defaults.sh "$WORKSPACE/openwrt" "${{ matrix.platform }}"
+      - name: 注入公共默认态、FlowCone/软卸载/BBR 与 x86-64 Vermagic
+        run: bash scripts/apply-defaults.sh "$WORKSPACE/openwrt"
 
-      - name: 合成三层配置并执行硬门禁断言
-        run: |
-          bash scripts/assemble-config.sh \
-            "$WORKSPACE/openwrt" \
-            "${{ matrix.device }}" \
-            "${{ github.event.inputs.enable_sfe || 'false' }}"
+      - name: 合成 x86-64 配置并执行硬门禁断言
+        run: bash scripts/assemble-config.sh "$WORKSPACE/openwrt"
 
       - name: SSH 调试 (可选)
         uses: P3TERX/ssh2actions@v1.0.0
@@ -200,7 +178,7 @@ jobs:
         working-directory: ${{ env.WORKSPACE }}/openwrt
         run: |
           OPENSURGE_GO_BIN="$(command -v go)"
-          echo ">>> 编译 ${{ matrix.label }} | CPU: $(nproc) | Go: $(${OPENSURGE_GO_BIN} version)"
+          echo ">>> 编译 x86-64 Generic (FlowCone) | CPU: $(nproc) | Go: $(${OPENSURGE_GO_BIN} version) | Rust: $(rustc --version)"
           if ! make -j"$(nproc)" OPENSURGE_GO="${OPENSURGE_GO_BIN}"; then
             set +e
             make -j1 V=s OPENSURGE_GO="${OPENSURGE_GO_BIN}" > build.log 2>&1
@@ -215,14 +193,13 @@ jobs:
         run: |
           bash scripts/collect-artifacts.sh \
             "$WORKSPACE/openwrt" \
-            "${{ matrix.device }}" \
-            "$GITHUB_WORKSPACE/firmware/${{ matrix.device }}"
+            "$GITHUB_WORKSPACE/firmware/x86-64"
 
       - name: 上传固件 Artifacts
         uses: actions/upload-artifact@v4.6.2
         with:
-          name: ImmortalWrt-${{ matrix.tag_prefix }}-${{ github.run_number }}
-          path: firmware/${{ matrix.device }}/
+          name: ImmortalWrt-X86-64-${{ github.run_number }}
+          path: firmware/x86-64/
           if-no-files-found: error
           retention-days: 30
 
@@ -231,9 +208,13 @@ jobs:
         if: ${{ inputs.publish_release != false }}
         run: |
           source scripts/versions.env
-          echo "release_tag=25.12-${{ matrix.tag_prefix }}-$(date +'%Y%m%d-%H%M')-r${{ github.run_number }}" >> "$GITHUB_OUTPUT"
+          source common/versions-common.env
+          echo "release_tag=25.12-X86-64-$(date +'%Y%m%d-%H%M')-r${{ github.run_number }}" >> "$GITHUB_OUTPUT"
           echo "release_date=$(date +'%Y-%m-%d %H:%M')" >> "$GITHUB_OUTPUT"
           echo "immortalwrt_commit=${IMMORTALWRT_COMMIT:0:7}" >> "$GITHUB_OUTPUT"
+          echo "common_ref=${COMMON_REF:0:12}" >> "$GITHUB_OUTPUT"
+          echo "flowcone_ver=${FLOWCONE_VERSION}" >> "$GITHUB_OUTPUT"
+          echo "flowcone_ref=${FLOWCONE_COMMIT:0:12}" >> "$GITHUB_OUTPUT"
           echo "maofan_tag=${MAOFAN_TAG}" >> "$GITHUB_OUTPUT"
           echo "opensurge_ref=${OPENSURGE_REF:0:12}" >> "$GITHUB_OUTPUT"
           echo "default_lan_ip=${DEFAULT_LAN_IP}" >> "$GITHUB_OUTPUT"
@@ -246,18 +227,14 @@ jobs:
         with:
           tag_name: ${{ steps.tag.outputs.release_tag }}
           target_commitish: ${{ github.sha }}
-          name: "25.12 ${{ matrix.label }} (${{ steps.tag.outputs.release_date }})"
+          name: "25.12 x86-64 Generic (${{ steps.tag.outputs.release_date }})"
           fail_on_unmatched_files: true
           body: |
-            ## ImmortalWrt 25.12.1 (APK / Linux 6.12) + OpenSurge v0.3.1 + MaoFan + TurboACC (${{ matrix.label }})
-            - **源码**: BeeconMini/immortalwrt `25.12.1` (`${{ steps.tag.outputs.immortalwrt_commit }}`) | 内核 6.12.94 | 包管理器 `apk`
-            - **主题**: MaoFan `${{ steps.tag.outputs.maofan_tag }}`（默认激活，内置采集器权限、conntrack 9s + accounting 15s 缓存、6000ms 轮询、MTK PPE 32 位流量回绕清洗与屏蔽在线更新）
-            - **代理**: OpenSurge Router `v0.3.1` (`${{ steps.tag.outputs.opensurge_ref }}`，预集成 4 份 Geodata + Cats-Team 广告规则，预置断线保护/禁海外 QUIC/国内内核直通开、Apple 隐藏 IP/WebRTC 关) + OpenClash（备份共存，默认禁用，按 Aethersailor 主路由方案预配置）
-            - **加速**: Turbo ACC（Linux 6.12 锁版，软/硬 Flow Offload + Fullcone NAT + BBR，SFE=${{ github.event.inputs.enable_sfe || 'false' }}）
-            - **内置服务与精简**: KMS 服务器默认开启并允许自动激活客户端、UPnP IGD 与 PCP/NAT-PMP 默认启动（CGNAT 周期告警已降级静默）、完整移除 LuCI LED 配置菜单与视图
-            - **系统调优**: `net.core.rmem_max=2MB`、`nlbwmon` Netlink 缓冲 2MB、`system.log_size=256KB`、`rpcd` 超时 90s、关闭 `dnsmasq` `dns_redirect` 防 TPROXY 撞车、NTP 校时触发软件源测速、清理失效 feed、无 Wi-Fi 机型剥离 `wpad`
-            - **默认 IPv6**: Aethersailor 方案 A（不滤 AAAA / WAN 自动 PD / LAN 纯 SLAAC 且不通告 IPv6 DNS）
-            - **软件源**: 内置 6 个实测中国大陆镜像 + 官方源兜底，WAN 上线与 NTP 校时自动并行测速择优（支持手动 `pkg-select-mirror`）
+            ## ImmortalWrt 25.12.1 (APK / Linux 6.12) + OpenSurge v0.3.1 + MaoFan ${{ steps.tag.outputs.maofan_tag }} + FlowCone ${{ steps.tag.outputs.flowcone_ver }} (x86-64 Generic)
+            - **源码**: BeeconMini/immortalwrt `25.12.1` (`${{ steps.tag.outputs.immortalwrt_commit }}`，零内核补丁、原生 `fw4`) | 内核 6.12.94 | 包管理器 `apk` | 公共仓 `openwrt-common@${{ steps.tag.outputs.common_ref }}`
+            - **加速与 NAT**: **FlowCone `${{ steps.tag.outputs.flowcone_ver }}`** (`${{ steps.tag.outputs.flowcone_ref }}`，基于 eBPF TCX 双栈 Full-Cone NAT，默认开启 IPv4、IPv6 按需启用) + 原生 `fw4` 软件流表卸载 + 原生 `kmod-tcp-bbr` (`sysctl` 启用 BBR)，彻底移除 TurboACC
+            - **主题**: MaoFan `${{ steps.tag.outputs.maofan_tag }}`（性能缓存、u32 回绕清洗、6s–10s 轮询与全链路屏蔽在线更新）
+            - **代理**: OpenSurge Router `v0.3.1` (`${{ steps.tag.outputs.opensurge_ref }}`，预集成 4 份 Geodata + Cats-Team 广告规则 + 分流保护预置) + OpenClash（备份默认禁用）
             - **默认 IP**: `${{ steps.tag.outputs.default_lan_ip }}` | 用户名: `root` | 密码: 无
             - **构建记录**: [Run #${{ github.run_number }}](https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }})
-          files: firmware/${{ matrix.device }}/*
+          files: firmware/x86-64/*
