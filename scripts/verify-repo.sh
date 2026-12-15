@@ -103,7 +103,11 @@ grep -q '^net\.ipv4\.tcp_congestion_control=bbr$' files/etc/sysctl.d/99-x86-bbr.
   echo "ERROR: files/etc/sysctl.d/99-x86-bbr.conf 缺少 BBR 配置" >&2
   exit 1
 }
-echo "✓ x86-64 FlowCone / 软卸载 / BBR 校验通过"
+grep -qF 'org.qemu.guest_agent.0' scripts/patch-feeds.sh || {
+  echo "ERROR: scripts/patch-feeds.sh 缺少 qemu-ga virtio-serial 通道保护" >&2
+  exit 1
+}
+echo "✓ x86-64 FlowCone / 软卸载 / BBR / qemu-ga 保护校验通过"
 
 echo "=== [5/6] 上游源码锚点、FlowCone 锁版与 x86-64 Vermagic 烟雾校验 ==="
 if [ "${VERIFY_UPSTREAM:-1}" = "1" ]; then
@@ -157,15 +161,19 @@ head_urls = [
 with concurrent.futures.ThreadPoolExecutor(max_workers=8) as ex:
     f_kdef = ex.submit(fetch_text, f"{owrt_base}/include/kernel-defaults.mk")
     f_cargo = ex.submit(fetch_text, f"{fc_base}/Cargo.toml")
+    f_qga = ex.submit(fetch_text, "https://raw.githubusercontent.com/immortalwrt/packages/openwrt-25.12/utils/qemu/files/qemu-ga.init")
     head_futs = [ex.submit(check_head, u) for u in head_urls]
     kdef_text = f_kdef.result()
     cargo_text = f_cargo.result()
+    qga_text = f_qga.result()
     for f in head_futs:
         f.result()
 
-# 1. kernel-defaults.mk vermagic 补丁锚点
+# 1. kernel-defaults.mk vermagic 与 qemu-ga.init 补丁锚点
 assert re.search(r"MKHASH.*md5.*\.vermagic", kdef_text), \
     "include/kernel-defaults.mk 缺少 MKHASH md5 .vermagic 锚点"
+assert "start_service() {\n" in qga_text, \
+    "immortalwrt/packages qemu-ga.init 缺少 start_service() 锚点"
 
 # 2. FlowCone Cargo.toml 版本号与 FLOWCONE_VERSION 一致
 m_ver = re.search(r'^version\s*=\s*"([^"]+)"', cargo_text, re.M)
