@@ -106,6 +106,14 @@ grep -qF 'msgstr "Turbo ACC"' scripts/integrate-turboacc.sh || {
   echo "ERROR: scripts/integrate-turboacc.sh 缺少 Turbo ACC 改名补丁" >&2
   exit 1
 }
+[ "${DEFAULT_LAN_IP:-}" = "192.168.100.1" ] || {
+  echo "ERROR: scripts/versions.env DEFAULT_LAN_IP 必须为 192.168.100.1，当前: ${DEFAULT_LAN_IP:-}" >&2
+  exit 1
+}
+grep -qF 'DEFAULT_LAN_IP="${DEFAULT_LAN_IP}"' scripts/apply-defaults.sh || {
+  echo "ERROR: scripts/apply-defaults.sh 未透传 DEFAULT_LAN_IP 到 apply-common-defaults.sh" >&2
+  exit 1
+}
 echo "✓ RAX3000M eMMC 配置与加速态校验通过"
 
 echo "=== [5/6] 上游源码锚点、TurboACC 锁版与 Filogic Vermagic 烟雾校验 ==="

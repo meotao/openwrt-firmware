@@ -16,8 +16,9 @@ COMMON_DIR="$(resolve_common_dir "${REPO_ROOT}")"
 
 OPENWRT_DIR="$(cd "${1:?Usage: apply-defaults.sh <openwrt_dir>}" && pwd)"
 
-echo "=== 1. 注入 openwrt-common 公共默认态与 OpenSurge 预置资产 ==="
-bash "${COMMON_DIR}/scripts/apply-common-defaults.sh" "${OPENWRT_DIR}"
+echo "=== 1. 注入 openwrt-common 公共默认态与 OpenSurge 预置资产 (LAN IP: ${DEFAULT_LAN_IP}) ==="
+DEFAULT_LAN_IP="${DEFAULT_LAN_IP}" bash "${COMMON_DIR}/scripts/apply-common-defaults.sh" "${OPENWRT_DIR}"
+grep -qF "${DEFAULT_LAN_IP}" "${OPENWRT_DIR}/package/base-files/files/bin/config_generate"
 
 cd "${OPENWRT_DIR}"
 
