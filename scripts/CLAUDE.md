@@ -9,5 +9,5 @@ members:
   apply-defaults.sh: 调用 openwrt-common 公共默认态注入、安装 94-accel-defaults 与 99-x86-bbr.conf 并锁定 x86-64 Vermagic
   assemble-config.sh: 合成 platform + common-apps + device 配置并执行 FlowCone 必选与零 TurboACC 反向门禁断言
   collect-artifacts.sh: 收集并校验 x86-64 combined-efi / combined 镜像与元数据
-  verify-repo.sh: 联动 openwrt-common 门禁并校验本分支语法、YAML、FlowCone 锁版、零 TurboACC 纯净度与 GEB 同构
+  verify-repo.sh: 联动 openwrt-common 门禁并校验本分支语法、YAML、FlowCone 锁版、零 TurboACC 纯净度、上游锚点烟雾与 GEB 同构
 protocol: [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
