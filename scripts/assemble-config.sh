@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# [INPUT]: 依赖 configs/{platform,device,sfe}.config 与 openwrt-common/configs/common-apps.config；参数为 <openwrt_dir> [enable_sfe]
-# [OUTPUT]: 生成 RAX3000M eMMC 最终 <openwrt_dir>/.config，执行 make defconfig 并做正向必选与反向禁包硬断言
+# [INPUT]: 依赖 configs/{platform,device,sfe}.config 与 openwrt-common/configs/{common-apps,private-opensurge}.config；参数为 <openwrt_dir> [enable_sfe] [enable_opensurge]
+# [OUTPUT]: 生成 RAX3000M eMMC 最终 <openwrt_dir>/.config，按 enable_opensurge 叠加 OpenSurge，执行 make defconfig 并做正向必选与反向禁包硬断言
 # [POS]: 25.12-rax3000m-emmc 分支的配置合成与编译前门禁脚本
 # [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 
@@ -12,17 +12,26 @@ REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 source "${SCRIPT_DIR}/common-lib.sh"
 COMMON_DIR="$(resolve_common_dir "${REPO_ROOT}")"
 
-OPENWRT_DIR="$(cd "${1:?Usage: assemble-config.sh <openwrt_dir> [true|false]}" && pwd)"
+OPENWRT_DIR="$(cd "${1:?Usage: assemble-config.sh <openwrt_dir> [true|false] [true|false]}" && pwd)"
 ENABLE_SFE="${2:-false}"
+ENABLE_OPENSURGE="${3:-${ENABLE_OPENSURGE:-false}}"
+if [ "${ENABLE_OPENSURGE}" != "true" ] && [ "${ENABLE_OPENSURGE}" != "false" ]; then
+  echo "ERROR: ENABLE_OPENSURGE 仅支持 true 或 false，当前值: ${ENABLE_OPENSURGE}" >&2
+  exit 1
+fi
 
 PLATFORM_CFG="${REPO_ROOT}/configs/platform.config"
 COMMON_CFG="${COMMON_DIR}/configs/common-apps.config"
+PRIVATE_OPENSURGE_CFG="${COMMON_DIR}/configs/private-opensurge.config"
 DEVICE_CFG="${REPO_ROOT}/configs/device.config"
 SFE_CFG="${REPO_ROOT}/configs/sfe.config"
 
 for f in "${PLATFORM_CFG}" "${COMMON_CFG}" "${DEVICE_CFG}"; do
   test -f "${f}" || { echo "ERROR: 缺少配置文件 ${f}" >&2; exit 1; }
 done
+if [ "${ENABLE_OPENSURGE}" = "true" ]; then
+  test -f "${PRIVATE_OPENSURGE_CFG}" || { echo "ERROR: 缺少可选 OpenSurge 配置文件 ${PRIVATE_OPENSURGE_CFG}" >&2; exit 1; }
+fi
 
 cd "${OPENWRT_DIR}"
 
@@ -30,6 +39,10 @@ cd "${OPENWRT_DIR}"
   cat "${PLATFORM_CFG}"
   echo ""
   cat "${COMMON_CFG}"
+  if [ "${ENABLE_OPENSURGE}" = "true" ]; then
+    echo ""
+    cat "${PRIVATE_OPENSURGE_CFG}"
+  fi
   echo ""
   cat "${DEVICE_CFG}"
   if [ "${ENABLE_SFE}" = "true" ]; then
@@ -53,7 +66,6 @@ REQUIRED_SYMBOLS=(
   "CONFIG_PACKAGE_luci-app-maofan"
   "CONFIG_PACKAGE_maofan-data"
   "CONFIG_PACKAGE_maofan-stun"
-  "CONFIG_PACKAGE_opensurge"
   "CONFIG_PACKAGE_luci-app-openclash"
   "CONFIG_PACKAGE_kmod-nft-tproxy"
   "CONFIG_PACKAGE_kmod-nf-conntrack-netlink"
@@ -61,6 +73,9 @@ REQUIRED_SYMBOLS=(
   "CONFIG_PACKAGE_kmod-nft-fullcone"
   "CONFIG_PACKAGE_kmod-tcp-bbr"
 )
+if [ "${ENABLE_OPENSURGE}" = "true" ]; then
+  REQUIRED_SYMBOLS+=("CONFIG_PACKAGE_opensurge")
+fi
 if [ "${ENABLE_SFE}" = "true" ]; then
   REQUIRED_SYMBOLS+=(
     "CONFIG_PACKAGE_kmod-shortcut-fe"
@@ -92,6 +107,9 @@ FORBIDDEN_SYMBOLS=(
   "CONFIG_PACKAGE_bmgsw"
   "CONFIG_PACKAGE_flowcone"
 )
+if [ "${ENABLE_OPENSURGE}" != "true" ]; then
+  FORBIDDEN_SYMBOLS+=("CONFIG_PACKAGE_opensurge")
+fi
 for sym in "${FORBIDDEN_SYMBOLS[@]}"; do
   if grep -q "^${sym}=y$" .config; then
     echo "ERROR: 已删除或冲突包重新渗入最终配置: ${sym}=y" >&2
@@ -99,4 +117,4 @@ for sym in "${FORBIDDEN_SYMBOLS[@]}"; do
   fi
 done
 
-echo "✓ RAX3000M eMMC 配置合成与硬门禁校验通过 (sfe=${ENABLE_SFE})"
+echo "✓ RAX3000M eMMC 配置合成与硬门禁校验通过 (opensurge=${ENABLE_OPENSURGE}, sfe=${ENABLE_SFE})"

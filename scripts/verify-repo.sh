@@ -47,6 +47,9 @@ build_wf = Path(".github/workflows/build-firmware.yml").read_text(encoding="utf-
 for required in (
     "repository: meotao/openwrt-common",
     "secrets.COMMON_DEPLOY_KEY",
+    "enable_opensurge:",
+    "ads_rule_preset:",
+    "upnp_policy:",
     "inputs.publish_release != false",
     "softprops/action-gh-release",
     "fail_on_unmatched_files: true",
@@ -93,7 +96,7 @@ grep -qF '*cmcc_rax3000m-emmc*sysupgrade*.bin' scripts/collect-artifacts.sh || {
 }
 for accel_rule in \
   "sw_flow='1'" \
-  "hw_flow='1'" \
+  "hw_flow='0'" \
   "sfe_flow='0'" \
   "bbr_cca='1'" \
   "fullcone_nat='1'"; do
