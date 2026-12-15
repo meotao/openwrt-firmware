@@ -296,8 +296,14 @@ def main() -> None:
                 assert expect in fw, f"firewall 默认配置缺少 {expect}:\n{fw}"
             bbr = console.run("sysctl -n net.ipv4.tcp_congestion_control")
             rmem = console.run("sysctl -n net.core.rmem_max")
+            wmem = console.run("sysctl -n net.core.wmem_max")
+            ct_max = console.run("sysctl -n net.netfilter.nf_conntrack_max")
+            ct_buckets = console.run("sysctl -n net.netfilter.nf_conntrack_buckets")
             assert bbr.strip() == "bbr", f"BBR 未生效: {bbr}"
-            assert rmem.strip() == "2097152", f"rmem_max 异常: {rmem}"
+            assert rmem.strip() == "4194304", f"rmem_max 异常: {rmem}"
+            assert wmem.strip() == "4194304", f"wmem_max 异常: {wmem}"
+            assert int(ct_max.strip()) >= 65536, f"nf_conntrack_max 低于 65536 下限: {ct_max}"
+            assert int(ct_buckets.strip()) >= 16384, f"nf_conntrack_buckets 低于 16384 下限: {ct_buckets}"
 
             if not args.no_strict_new:
                 time.sleep(6)
@@ -306,7 +312,7 @@ def main() -> None:
                 feeds = console.run("cat /etc/apk/repositories.d/distfeeds.list")
                 assert f"/targets/x86/64/kmods/" in feeds and expected_vermagic in feeds, \
                     f"distfeeds.list 缺少匹配 {expected_vermagic} 的官方 kmods 源行:\n{feeds}"
-            print("✓ [5/9] LAN / fw4 / BBR / rmem_max / qemu-ga 静默 / 官方 kmods 源校验通过")
+            print("✓ [5/9] LAN / fw4 / BBR / 4MB rmem+wmem / conntrack 下限 / qemu-ga 静默 / 官方 kmods 源校验通过")
 
             # 配置 eth1 为 WAN DHCP，验证 FlowCone eBPF TCX 真核挂载
             console.run(
