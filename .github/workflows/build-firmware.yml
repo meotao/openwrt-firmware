@@ -7,6 +7,28 @@ on:
     branches: [25.12-x86-64]
   workflow_dispatch:
     inputs:
+      enable_opensurge:
+        description: '集成自研 OpenSurge 透明代理（勾选=集成 OpenSurge+Geodata；不勾选=纯净公共版仅保留 OpenClash）'
+        required: false
+        default: true
+        type: boolean
+      ads_rule_preset:
+        description: 'OpenSurge 去广告规则（custom=自有隐私保护含PCDN+去广告；builtin=内置 Cats-Team/AdRules；未集成 OpenSurge 时自动忽略）'
+        required: false
+        default: 'custom'
+        type: choice
+        options:
+          - 'custom'
+          - 'builtin'
+      upnp_policy:
+        description: 'UPnP 策略（default_safe=全网段放行高端口+禁PCDN端口；static_140_149=仅放行 .140-.149 静态段；disabled=默认关闭 UPnP）'
+        required: false
+        default: 'default_safe'
+        type: choice
+        options:
+          - 'default_safe'
+          - 'static_140_149'
+          - 'disabled'
       publish_release:
         description: '编译成功后自动发布 GitHub Release'
         required: false
@@ -140,20 +162,24 @@ jobs:
       - name: 整合锁定版 FlowCone (eBPF TCX Full-Cone NAT)
         run: bash scripts/integrate-flowcone.sh "$WORKSPACE/openwrt"
 
-      - name: 整合公共包 (MaoFan v1.3.0 补丁版 + OpenSurge v0.3.1)
+      - name: 整合公共包与可选 OpenSurge (opensurge=${{ inputs.enable_opensurge }}, ads=${{ inputs.ads_rule_preset || 'custom' }})
         env:
+          ENABLE_OPENSURGE: ${{ inputs.enable_opensurge }}
+          OPENSURGE_ADS_PRESET: ${{ inputs.ads_rule_preset || 'custom' }}
           OPENSURGE_DEPLOY_KEY: ${{ secrets.OPENSURGE_DEPLOY_KEY }}
           OPENSURGE_REPO_TOKEN: ${{ secrets.OPENSURGE_REPO_TOKEN }}
         run: |
           bash common/scripts/integrate-common-packages.sh "$WORKSPACE/openwrt"
 
-      - name: 读取 OpenSurge 锁定 Go 版本
+      - name: 读取 OpenSurge 锁定 Go 版本（仅启用 OpenSurge）
         id: go_meta
+        if: ${{ inputs.enable_opensurge }}
         run: |
           jq -er '"version=" + (.baseline_go_version | ltrimstr("go"))' \
             "$WORKSPACE/opensurge-router/inputs/sources.json" >> "$GITHUB_OUTPUT"
 
-      - name: 安装 OpenSurge 匹配 Go 工具链
+      - name: 安装 OpenSurge 匹配 Go 工具链（仅启用 OpenSurge）
+        if: ${{ inputs.enable_opensurge }}
         uses: actions/setup-go@v5
         with:
           go-version: ${{ steps.go_meta.outputs.version }}
@@ -162,11 +188,19 @@ jobs:
       - name: 更新 feeds 并应用公共补丁
         run: bash scripts/patch-feeds.sh "$WORKSPACE/openwrt"
 
-      - name: 注入公共默认态、FlowCone/软卸载/BBR 与 x86-64 Vermagic
+      - name: 注入默认态、UPnP 策略、FlowCone/软卸载/BBR 与 x86-64 Vermagic
+        env:
+          ENABLE_OPENSURGE: ${{ inputs.enable_opensurge }}
+          OPENSURGE_ADS_PRESET: ${{ inputs.ads_rule_preset || 'custom' }}
+          UPNP_POLICY: ${{ inputs.upnp_policy || 'default_safe' }}
+          UPNP_ALLOW_HOSTS: ${{ vars.UPNP_ALLOW_HOSTS }}
+          ROOT_SSH_PUBKEY: ${{ secrets.ROOT_SSH_PUBKEY }}
         run: bash scripts/apply-defaults.sh "$WORKSPACE/openwrt"
 
       - name: 合成 x86-64 配置并执行硬门禁断言
-        run: bash scripts/assemble-config.sh "$WORKSPACE/openwrt"
+        env:
+          ENABLE_OPENSURGE: ${{ inputs.enable_opensurge }}
+        run: bash scripts/assemble-config.sh "$WORKSPACE/openwrt" "${{ inputs.enable_opensurge }}"
 
       - name: SSH 调试 (可选)
         uses: P3TERX/ssh2actions@v1.0.0
@@ -181,12 +215,20 @@ jobs:
 
       - name: 编译固件
         working-directory: ${{ env.WORKSPACE }}/openwrt
+        env:
+          ENABLE_OPENSURGE: ${{ inputs.enable_opensurge }}
         run: |
-          OPENSURGE_GO_BIN="$(command -v go)"
-          echo ">>> 编译 x86-64 Generic (FlowCone) | CPU: $(nproc) | Go: $(${OPENSURGE_GO_BIN} version) | Rust: $(rustc --version)"
-          if ! make -j"$(nproc)" OPENSURGE_GO="${OPENSURGE_GO_BIN}"; then
+          MAKE_EXTRA=()
+          if [ "${ENABLE_OPENSURGE}" = "true" ]; then
+            OPENSURGE_GO_BIN="$(command -v go)"
+            MAKE_EXTRA+=("OPENSURGE_GO=${OPENSURGE_GO_BIN}")
+            echo ">>> 编译 x86-64 Generic (FlowCone, opensurge=true) | CPU: $(nproc) | Go: $(${OPENSURGE_GO_BIN} version) | Rust: $(rustc --version)"
+          else
+            echo ">>> 编译 x86-64 Generic (FlowCone, opensurge=false) | CPU: $(nproc) | Rust: $(rustc --version)"
+          fi
+          if ! make -j"$(nproc)" "${MAKE_EXTRA[@]}"; then
             set +e
-            make -j1 V=s OPENSURGE_GO="${OPENSURGE_GO_BIN}" > build.log 2>&1
+            make -j1 V=s "${MAKE_EXTRA[@]}" > build.log 2>&1
             build_status=$?
             set -e
             tail -120 build.log
@@ -200,9 +242,13 @@ jobs:
             "$WORKSPACE/openwrt" \
             "$GITHUB_WORKSPACE/firmware/x86-64"
 
-      - name: QEMU KVM 真核开机冒烟验收 (FlowCone / MaoFan / OpenSurge / LuCI)
+      - name: QEMU KVM 真核开机冒烟验收 (FlowCone / MaoFan / 可选 OpenSurge / LuCI)
         if: ${{ inputs.run_smoke_test != false }}
         timeout-minutes: 10
+        env:
+          ENABLE_OPENSURGE: ${{ inputs.enable_opensurge }}
+          OPENSURGE_ADS_PRESET: ${{ inputs.ads_rule_preset || 'custom' }}
+          UPNP_POLICY: ${{ inputs.upnp_policy || 'default_safe' }}
         run: |
           sudo chmod 666 /dev/kvm 2>/dev/null || true
           IMG="$(ls "$GITHUB_WORKSPACE"/firmware/x86-64/*squashfs-combined.img.gz | head -n 1)"
@@ -221,9 +267,17 @@ jobs:
         id: tag
         if: ${{ inputs.publish_release != false }}
         run: |
-          source scripts/versions.env
           source common/versions-common.env
-          echo "release_tag=25.12-X86-64-$(date +'%Y%m%d-%H%M')-r${{ github.run_number }}" >> "$GITHUB_OUTPUT"
+          source scripts/versions.env
+          OS_FLAG="${{ inputs.enable_opensurge }}"
+          ADS_PRESET="${{ inputs.ads_rule_preset || 'custom' }}"
+          UPNP_MODE="${{ inputs.upnp_policy || 'default_safe' }}"
+          VARIANT="$( [ "${OS_FLAG}" = "true" ] && echo "opensurge" || echo "public" )"
+          echo "enable_opensurge=${OS_FLAG}" >> "$GITHUB_OUTPUT"
+          echo "ads_preset=${ADS_PRESET}" >> "$GITHUB_OUTPUT"
+          echo "upnp_policy=${UPNP_MODE}" >> "$GITHUB_OUTPUT"
+          echo "variant=${VARIANT}" >> "$GITHUB_OUTPUT"
+          echo "release_tag=25.12-X86-64-${VARIANT}-$(date +'%Y%m%d-%H%M')-r${{ github.run_number }}" >> "$GITHUB_OUTPUT"
           echo "release_date=$(date +'%Y-%m-%d %H:%M')" >> "$GITHUB_OUTPUT"
           echo "immortalwrt_commit=${IMMORTALWRT_COMMIT:0:7}" >> "$GITHUB_OUTPUT"
           echo "common_ref=${COMMON_REF:0:12}" >> "$GITHUB_OUTPUT"
@@ -241,14 +295,15 @@ jobs:
         with:
           tag_name: ${{ steps.tag.outputs.release_tag }}
           target_commitish: ${{ github.sha }}
-          name: "25.12 x86-64 Generic (${{ steps.tag.outputs.release_date }})"
+          name: "25.12 x86-64 Generic [${{ steps.tag.outputs.variant }}] (${{ steps.tag.outputs.release_date }})"
           fail_on_unmatched_files: true
           body: |
-            ## ImmortalWrt 25.12.2 (APK / Linux 6.12.103) + OpenSurge v0.3.1 + MaoFan ${{ steps.tag.outputs.maofan_tag }} + FlowCone ${{ steps.tag.outputs.flowcone_ver }} (x86-64 Generic)
+            ## ImmortalWrt 25.12.2 (APK / Linux 6.12.103) + MaoFan ${{ steps.tag.outputs.maofan_tag }} + FlowCone ${{ steps.tag.outputs.flowcone_ver }} (x86-64 Generic)
+            - **构建选项**: `enable_opensurge=${{ steps.tag.outputs.enable_opensurge }}` | `ads_rule_preset=${{ steps.tag.outputs.ads_preset }}` | `upnp_policy=${{ steps.tag.outputs.upnp_policy }}`
             - **源码**: 官方 `immortalwrt/immortalwrt` `v25.12.2` (`${{ steps.tag.outputs.immortalwrt_commit }}`，零内核补丁、原生 `fw4`) | 内核 6.12.103 | 包管理器 `apk` | 公共仓 `openwrt-common@${{ steps.tag.outputs.common_ref }}`
             - **加速与 NAT**: **FlowCone `${{ steps.tag.outputs.flowcone_ver }}`** (`${{ steps.tag.outputs.flowcone_ref }}`，基于 eBPF TCX 双栈 Full-Cone NAT，默认开启 IPv4、IPv6 按需启用) + 原生 `fw4` 软件流表卸载 + 原生 `kmod-tcp-bbr` (`sysctl` 启用 BBR)，彻底移除 TurboACC
             - **主题**: MaoFan `${{ steps.tag.outputs.maofan_tag }}`（性能缓存、u32 回绕清洗、6s–10s 轮询与全链路屏蔽在线更新）
-            - **代理**: OpenSurge Router `v0.3.1` (`${{ steps.tag.outputs.opensurge_ref }}`，预集成 4 份 Geodata + Cats-Team 广告规则 + 分流保护预置) + OpenClash（备份默认禁用）
+            - **代理**: OpenSurge=`${{ steps.tag.outputs.enable_opensurge }}`（`${{ steps.tag.outputs.opensurge_ref }}`，规则=`${{ steps.tag.outputs.ads_preset }}`）+ OpenClash（备份默认禁用）
             - **默认 IP**: `${{ steps.tag.outputs.default_lan_ip }}` | 用户名: `root` | 密码: 无
             - **构建记录**: [Run #${{ github.run_number }}](https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }})
           files: firmware/x86-64/*

@@ -112,7 +112,7 @@ class SerialConsole:
         return "\n".join(lines).strip()
 
 
-def run_http_checks(port: int) -> None:
+def run_http_checks(port: int, expect_opensurge: bool = True) -> None:
     cj = http.cookiejar.CookieJar()
     opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(cj))
     base = f"http://127.0.0.1:{port}"
@@ -134,24 +134,30 @@ def run_http_checks(port: int) -> None:
     assert any(c.name.startswith("sysauth") for c in cj), "LuCI 登录后未签发 sysauth cookie"
 
     # 3. 必选页面 200
-    for path in (
+    required_paths = [
         "/cgi-bin/luci/admin/status/overview",
         "/cgi-bin/luci/admin/network/flowcone",
-        "/cgi-bin/luci/admin/services/opensurge",
         "/cgi-bin/luci/admin/services/openclash",
         "/cgi-bin/luci/admin/services/ttyd",
         "/cgi-bin/luci/admin/services/vlmcsd",
         "/cgi-bin/luci/admin/services/upnp",
-    ):
-        r = opener.open(base + path, timeout=10)
-        assert r.getcode() == 200, f"LuCI 必选页面异常: {path} -> {r.getcode()}"
-
-    # 4. 已移除页面必须 404
-    for path in (
+    ]
+    removed_paths = [
         "/cgi-bin/luci/admin/system/leds",
         "/cgi-bin/luci/admin/services/appfilter",
         "/cgi-bin/luci/admin/network/turboacc",
-    ):
+    ]
+    if expect_opensurge:
+        required_paths.append("/cgi-bin/luci/admin/services/opensurge")
+    else:
+        removed_paths.append("/cgi-bin/luci/admin/services/opensurge")
+
+    for path in required_paths:
+        r = opener.open(base + path, timeout=10)
+        assert r.getcode() == 200, f"LuCI 必选页面异常: {path} -> {r.getcode()}"
+
+    # 4. 已移除/未集成页面必须 404
+    for path in removed_paths:
         try:
             r = opener.open(base + path, timeout=10)
             raise AssertionError(f"已移除页面不应返回 {r.getcode()}: {path}")
@@ -340,21 +346,36 @@ def main() -> None:
             assert "10-flowcone.nft" in nft_fc, "FlowCone fw4 chain-pre 规则未持久化"
             print(f"✓ [6/9] FlowCone 0.2.7 eBPF TCX 挂载与 fw4 持久化通过 (pid={fc_status.get('pid')}, mem={fc_status.get('memory')})")
 
-            # OpenSurge 预置资产与 OpenClash 默认禁用
+            # OpenSurge（可选）预置资产与 OpenClash 默认禁用
+            expect_opensurge = os.environ.get("ENABLE_OPENSURGE", "true").lower() == "true"
+            ads_preset = os.environ.get("OPENSURGE_ADS_PRESET", "builtin").lower()
+            upnp_policy = os.environ.get("UPNP_POLICY", "default_safe").lower()
+
             oc_en = console.run("uci -q get openclash.config.enable")
             assert oc_en.strip() == "0", f"OpenClash 应默认禁用，实际: {oc_en}"
-            for asset in (
-                "/etc/opensurge/ads/builtin/cats_adrules.mrs",
-                "/etc/opensurge/state/geodata/ASN.mmdb",
-                "/etc/opensurge/state/geodata/GeoIP.dat",
-                "/etc/opensurge/state/geodata/GeoSite.dat",
-                "/etc/opensurge/state/geodata/geoip.metadb",
-            ):
-                chk = console.run(f"test -s '{asset}' && echo OK || echo MISS")
-                assert chk.strip() == "OK", f"OpenSurge 预置资产缺失或为空: {asset}"
-            os_geo = json.loads(console.run("ubus call opensurge geodata_status"))
-            assert os_geo.get("ok") is True, f"OpenSurge geodata_status 异常: {os_geo}"
-            print("✓ [7/9] OpenSurge v0.3.1 预置资产 + ubus 正常，OpenClash 默认禁用")
+            if expect_opensurge:
+                expected_assets = [
+                    "/etc/opensurge/ads/builtin/cats_adrules.mrs",
+                    "/etc/opensurge/state/geodata/ASN.mmdb",
+                    "/etc/opensurge/state/geodata/GeoIP.dat",
+                    "/etc/opensurge/state/geodata/GeoSite.dat",
+                    "/etc/opensurge/state/geodata/geoip.metadb",
+                ]
+                if ads_preset == "custom":
+                    expected_assets.extend([
+                        "/etc/opensurge/ads/ads-ec18d503.mrs",
+                        "/etc/opensurge/ads/ads-f2a0a82f.mrs",
+                    ])
+                for asset in expected_assets:
+                    chk = console.run(f"test -s '{asset}' && echo OK || echo MISS")
+                    assert chk.strip() == "OK", f"OpenSurge 预置资产缺失或为空: {asset}"
+                os_geo = json.loads(console.run("ubus call opensurge geodata_status"))
+                assert os_geo.get("ok") is True, f"OpenSurge geodata_status 异常: {os_geo}"
+                print(f"✓ [7/9] OpenSurge v0.3.1 预置资产 (ads={ads_preset}) + ubus 正常，OpenClash 默认禁用")
+            else:
+                os_pkg = console.run("apk list -I 2>/dev/null | grep -i opensurge || true")
+                assert not os_pkg.strip(), f"公共版不应安装 OpenSurge:\n{os_pkg}"
+                print("✓ [7/9] 公共版零 OpenSurge 残留，OpenClash 默认禁用")
 
             # MaoFan 主题 + 屏蔽在线升级 + LED 移除 + 核心服务
             theme = console.run("uci -q get luci.main.mediaurlbase")
@@ -363,15 +384,21 @@ def main() -> None:
             assert mf_upg.get("ok") is False, f"MaoFan 在线升级未被拦截: {mf_upg}"
             led_left = console.run("ls /usr/share/luci/menu.d/*led* /www/luci-static/resources/view/system/led.js 2>/dev/null || true")
             assert not led_left.strip(), f"LED 菜单/视图仍有残留:\n{led_left}"
-            for svc in ("vlmcsd", "miniupnpd", "nlbwmon", "ttyd", "uhttpd", "dropbear"):
+            core_svcs = ["vlmcsd", "nlbwmon", "ttyd", "uhttpd", "dropbear"]
+            if upnp_policy != "disabled":
+                core_svcs.append("miniupnpd")
+            else:
+                upnp_en = console.run("uci -q get upnpd.config.enabled || true")
+                assert upnp_en.strip() == "0", f"upnp_policy=disabled 时 upnpd 应关闭，实际: {upnp_en}"
+            for svc in core_svcs:
                 st = console.run(f"/etc/init.d/{svc} enabled && /etc/init.d/{svc} running && echo OK || echo FAIL")
                 assert st.strip() == "OK", f"核心服务未启用或未运行: {svc}"
-            print("✓ [8/9] MaoFan v1.3.0 主题/升级拦截、LED 移除与 6 项核心服务运行通过")
+            print(f"✓ [8/9] MaoFan v1.3.0 主题/升级拦截、LED 移除与核心服务运行通过 (upnp={upnp_policy})")
 
             # LuCI HTTP 端到端登录与路由断言
             console.run("ping -c 1 -W 2 192.168.88.2 >/dev/null 2>&1 || true")
-            run_http_checks(http_port)
-            print("✓ [9/9] LuCI HTTP 登录、7 项核心路由 (200) 与 3 项移除路由 (404) 全部通过")
+            run_http_checks(http_port, expect_opensurge=expect_opensurge)
+            print(f"✓ [9/9] LuCI HTTP 登录与路由断言全部通过 (opensurge={expect_opensurge})")
             print("=== ✅ x86-64 QEMU 真核冒烟测试全项通过 ===")
     except Exception:
         if serial_log and serial_log.is_file():

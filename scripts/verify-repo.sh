@@ -47,6 +47,9 @@ build_wf = Path(".github/workflows/build-firmware.yml").read_text(encoding="utf-
 for required in (
     "repository: meotao/openwrt-common",
     "secrets.COMMON_DEPLOY_KEY",
+    "enable_opensurge:",
+    "ads_rule_preset:",
+    "upnp_policy:",
     "integrate-flowcone.sh",
     "x86_64-unknown-linux-musl",
     "qemu-system-x86",
