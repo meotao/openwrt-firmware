@@ -10,5 +10,5 @@ members:
   apply-defaults.sh: 调用 openwrt-common 公共默认态注入、安装 94-accel-defaults 并锁定 Filogic Vermagic
   assemble-config.sh: 合成 platform + common-apps + device (+ sfe) 配置并执行 RAX3000M eMMC 正/反向门禁断言
   collect-artifacts.sh: 收集并校验 cmcc_rax3000m-emmc sysupgrade.bin 产物与元数据
-  verify-repo.sh: 联动 openwrt-common 门禁并校验本分支语法、YAML、锁版、RAX3000M eMMC 配置与 GEB 同构
+  verify-repo.sh: 联动 openwrt-common 门禁并校验本分支语法、YAML、锁版、RAX3000M eMMC 配置、上游锚点烟雾演练与 GEB 同构
 protocol: [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md

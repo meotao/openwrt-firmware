@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # [INPUT]: 扫描 25.12-rax3000m-emmc 分支 configs/、scripts/、files/、.github/workflows/、CLAUDE.md 及关联的 openwrt-common
-# [OUTPUT]: 联动执行 openwrt-common 门禁 + 本分支语法、YAML、锁版、RAX3000M eMMC 配置与 GEB 同构校验
+# [OUTPUT]: 联动执行 openwrt-common 门禁 + 本分支语法、YAML、锁版、RAX3000M eMMC 配置、上游锚点烟雾演练与 GEB 同构校验
 # [POS]: 25.12-rax3000m-emmc 分支的本地与 CI 统一门禁入口
 # [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 
@@ -14,10 +14,10 @@ cd "${REPO_ROOT}"
 source "${SCRIPT_DIR}/common-lib.sh"
 COMMON_DIR="$(resolve_common_dir "${REPO_ROOT}")"
 
-echo "=== [0/5] 联动校验公共组件仓 (openwrt-common) ==="
+echo "=== [0/6] 联动校验公共组件仓 (openwrt-common) ==="
 bash "${COMMON_DIR}/scripts/verify-common.sh"
 
-echo "=== [1/5] Shell 与 Python 静态语法检查 ==="
+echo "=== [1/6] Shell 与 Python 静态语法检查 ==="
 for sh_file in scripts/*.sh scripts/versions.env; do
   bash -n "${sh_file}"
 done
@@ -27,7 +27,7 @@ done
 python3 -B -c 'import ast, sys; [ast.parse(open(p, encoding="utf-8").read(), p) for p in sys.argv[1:]]' scripts/patch-rax3000m-emmc.py
 echo "✓ 语法检查通过"
 
-echo "=== [2/5] GitHub Actions YAML 与自动 Release 门禁检查 ==="
+echo "=== [2/6] GitHub Actions YAML 与自动 Release 门禁检查 ==="
 python3 - <<'PY'
 from pathlib import Path
 
@@ -55,7 +55,7 @@ for required in (
 print("✓ workflow 门禁校验通过")
 PY
 
-echo "=== [3/5] 锁版门禁（COMMON_REF + TurboACC） ==="
+echo "=== [3/6] 锁版门禁（COMMON_REF + TurboACC） ==="
 # shellcheck source=scripts/versions.env
 source scripts/versions.env
 for var in COMMON_REF IMMORTALWRT_COMMIT TURBOACC_LUCI_COMMIT TURBOACC_PACKAGE_COMMIT; do
@@ -71,7 +71,7 @@ if grep -rn --exclude=verify-repo.sh 'raw.githubusercontent.com/chenmozhijin/tur
 fi
 echo "✓ 锁版门禁通过"
 
-echo "=== [4/5] RAX3000M eMMC 设备配置、注入补丁与加速态校验 ==="
+echo "=== [4/6] RAX3000M eMMC 设备配置、注入补丁与加速态校验 ==="
 for sym in \
   'CONFIG_TARGET_mediatek_filogic_DEVICE_cmcc_rax3000m-emmc=y' \
   'CONFIG_PACKAGE_kmod-mt7915e=y' \
@@ -108,7 +108,127 @@ grep -qF 'msgstr "Turbo ACC"' scripts/integrate-turboacc.sh || {
 }
 echo "✓ RAX3000M eMMC 配置与加速态校验通过"
 
-echo "=== [5/5] GEB 分形文档同构门禁（L1 / L2 / L3） ==="
+echo "=== [5/6] 上游源码锚点、TurboACC 锁版与 Filogic Vermagic 烟雾校验 ==="
+if [ "${VERIFY_UPSTREAM:-1}" = "1" ]; then
+  IMMORTALWRT_REPO="${IMMORTALWRT_REPO}" \
+  IMMORTALWRT_BRANCH="${IMMORTALWRT_BRANCH}" \
+  IMMORTALWRT_COMMIT="${IMMORTALWRT_COMMIT}" \
+  TURBOACC_REPO="${TURBOACC_REPO}" \
+  TURBOACC_LUCI_COMMIT="${TURBOACC_LUCI_COMMIT}" \
+  TURBOACC_PACKAGE_COMMIT="${TURBOACC_PACKAGE_COMMIT}" \
+  VERMAGIC_MEDIATEK_FILOGIC="${VERMAGIC_MEDIATEK_FILOGIC}" \
+  python3 -B - <<'PY'
+import concurrent.futures
+import os
+import re
+import subprocess
+import tempfile
+import urllib.request
+from pathlib import Path
+
+def raw_base(repo_url: str, commit: str) -> str:
+    slug = repo_url.rstrip("/").removesuffix(".git").split("github.com/", 1)[1]
+    return f"https://raw.githubusercontent.com/{slug}/{commit}"
+
+def fetch_text(url: str, timeout: int = 20) -> str:
+    req = urllib.request.Request(url, headers={"User-Agent": "openwrt-firmware-verify/1.0"})
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        if resp.status != 200:
+            raise RuntimeError(f"HTTP {resp.status}: {url}")
+        return resp.read().decode("utf-8")
+
+def check_head(url: str, timeout: int = 20) -> None:
+    req = urllib.request.Request(url, method="HEAD", headers={"User-Agent": "openwrt-firmware-verify/1.0"})
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        if resp.status != 200:
+            raise RuntimeError(f"HTTP {resp.status}: {url}")
+
+owrt_base = raw_base(os.environ["IMMORTALWRT_REPO"], os.environ["IMMORTALWRT_COMMIT"])
+turbo_luci_base = raw_base(os.environ["TURBOACC_REPO"], os.environ["TURBOACC_LUCI_COMMIT"])
+turbo_pkg_base = raw_base(os.environ["TURBOACC_REPO"], os.environ["TURBOACC_PACKAGE_COMMIT"])
+rel_ver = os.environ["IMMORTALWRT_BRANCH"].lstrip("v")
+vermagic = os.environ["VERMAGIC_MEDIATEK_FILOGIC"]
+
+owrt_files = [
+    "target/linux/mediatek/dts/mt7981b-cmcc-rax3000m.dts",
+    "target/linux/mediatek/image/filogic.mk",
+    "target/linux/mediatek/filogic/base-files/etc/board.d/02_network",
+    "target/linux/mediatek/filogic/base-files/etc/hotplug.d/firmware/11-mt76-caldata",
+    "target/linux/mediatek/filogic/base-files/lib/upgrade/platform.sh",
+    "include/kernel-defaults.mk",
+    "package/network/config/firewall4/Makefile",
+    "package/network/utils/nftables/Makefile",
+    "package/libs/libnftnl/Makefile",
+]
+
+with concurrent.futures.ThreadPoolExecutor(max_workers=8) as ex:
+    futs = {p: ex.submit(fetch_text, f"{owrt_base}/{p}") for p in owrt_files}
+    futs["add_turboacc.sh"] = ex.submit(fetch_text, f"{turbo_luci_base}/add_turboacc.sh")
+    fetched = {k: f.result() for k, f in futs.items()}
+
+# 1. 双轮幂等演练 patch-rax3000m-emmc.py
+with tempfile.TemporaryDirectory() as tmp:
+    root = Path(tmp)
+    for rel in owrt_files[:5]:
+        dst = root / rel
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        dst.write_text(fetched[rel], encoding="utf-8")
+    for round_no in (1, 2):
+        res = subprocess.run(
+            ["python3", "-B", "scripts/patch-rax3000m-emmc.py", str(root)],
+            capture_output=True, text=True, check=False,
+        )
+        if res.returncode != 0:
+            raise SystemExit(f"ERROR: patch-rax3000m-emmc.py 第 {round_no} 轮演练失败:\n{res.stdout}\n{res.stderr}")
+    plat = (root / "target/linux/mediatek/filogic/base-files/lib/upgrade/platform.sh").read_text(encoding="utf-8")
+    hits = plat.count("cmcc,rax3000m-emmc|\\")
+    assert hits == 2, f"platform.sh 应精确注入 2 处 cmcc,rax3000m-emmc，实际: {hits}"
+
+# 2. kernel-defaults.mk vermagic 补丁锚点
+assert re.search(r"MKHASH.*md5.*\.vermagic", fetched["include/kernel-defaults.mk"]), \
+    "include/kernel-defaults.mk 缺少 MKHASH md5 .vermagic 锚点"
+
+# 3. TurboACC add_turboacc.sh 锚点 + firewall4/nftables/libnftnl 精确匹配
+assert re.search(r"^git clone .*turboacc/turboacc", fetched["add_turboacc.sh"], re.M), \
+    "TurboACC add_turboacc.sh 缺少 git clone 锚点"
+fw4_ver = re.search(r"^PKG_SOURCE_VERSION:=(\S+)", fetched["package/network/config/firewall4/Makefile"], re.M).group(1)
+nft_ver = re.search(r"^PKG_VERSION:=(\S+)", fetched["package/network/utils/nftables/Makefile"], re.M).group(1)
+libnftnl_ver = re.search(r"^PKG_VERSION:=(\S+)", fetched["package/libs/libnftnl/Makefile"], re.M).group(1)
+
+turbo_targets = [
+    f"{turbo_pkg_base}/firewall4-{fw4_ver}/firewall4/Makefile",
+    f"{turbo_pkg_base}/nftables-{nft_ver}/nftables/Makefile",
+    f"{turbo_pkg_base}/libnftnl-{libnftnl_ver}/libnftnl/Makefile",
+]
+with concurrent.futures.ThreadPoolExecutor(max_workers=4) as ex:
+    for f in [ex.submit(check_head, u) for u in turbo_targets]:
+        f.result()
+
+# 4. 官方 Filogic Vermagic 一致性校验
+kmods_urls = [
+    f"https://downloads.immortalwrt.org/releases/{rel_ver}/targets/mediatek/filogic/kmods/",
+    f"https://mirrors.nju.edu.cn/immortalwrt/releases/{rel_ver}/targets/mediatek/filogic/kmods/",
+]
+kmods_html = None
+last_err = None
+for u in kmods_urls:
+    try:
+        kmods_html = fetch_text(u, timeout=15)
+        break
+    except Exception as e:
+        last_err = e
+if kmods_html is None:
+    raise SystemExit(f"ERROR: 无法拉取官方 Filogic kmods 索引: {last_err}")
+assert vermagic in kmods_html, \
+    f"VERMAGIC_MEDIATEK_FILOGIC ({vermagic}) 与官方 {rel_ver} kmods 目录不匹配"
+
+print(f"✓ 上游烟雾校验通过 (ImmortalWrt {rel_ver} / fw4={fw4_ver[:8]} / nft={nft_ver} / libnftnl={libnftnl_ver} / vermagic={vermagic[:8]})")
+PY
+else
+  echo "⚠ VERIFY_UPSTREAM=0，已跳过上游在线锚点烟雾校验"
+fi
+
+echo "=== [6/6] GEB 分形文档同构门禁（L1 / L2 / L3） ==="
 python3 - <<'PY'
 from pathlib import Path
 
