@@ -12,6 +12,11 @@ on:
         required: false
         default: true
         type: boolean
+      run_smoke_test:
+        description: '发布前使用 QEMU KVM 启动实测 FlowCone / MaoFan / OpenSurge / LuCI'
+        required: false
+        default: true
+        type: boolean
       enable_ssh:
         description: '启用编译前 SSH 调试 (tmate)'
         required: false
@@ -102,7 +107,7 @@ jobs:
             libtool lld llvm lrzsz mkisofs msmtp nano ninja-build p7zip p7zip-full \
             patch pkgconf python3 python3-pip python3-ply python3-docutils \
             python3-pyelftools python3-distutils python3-setuptools \
-            qemu-utils re2c rsync scons squashfs-tools subversion \
+            qemu-system-x86 qemu-utils re2c rsync scons squashfs-tools subversion \
             swig texinfo uglifyjs upx-ucl unzip vim wget xmlto xxd zlib1g-dev zstd \
             perl-modules-5.34
           sudo -E apt-get -qq autoremove --purge
@@ -194,6 +199,15 @@ jobs:
           bash scripts/collect-artifacts.sh \
             "$WORKSPACE/openwrt" \
             "$GITHUB_WORKSPACE/firmware/x86-64"
+
+      - name: QEMU KVM 真核开机冒烟验收 (FlowCone / MaoFan / OpenSurge / LuCI)
+        if: ${{ inputs.run_smoke_test != false }}
+        timeout-minutes: 10
+        run: |
+          sudo chmod 666 /dev/kvm 2>/dev/null || true
+          IMG="$(ls "$GITHUB_WORKSPACE"/firmware/x86-64/*squashfs-combined.img.gz | head -n 1)"
+          test -f "$IMG"
+          python3 -B scripts/smoke-test-qemu.py "$IMG"
 
       - name: 上传固件 Artifacts
         uses: actions/upload-artifact@v4.6.2

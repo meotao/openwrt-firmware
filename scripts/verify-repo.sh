@@ -17,13 +17,14 @@ COMMON_DIR="$(resolve_common_dir "${REPO_ROOT}")"
 echo "=== [0/6] 联动校验公共组件仓 (openwrt-common) ==="
 bash "${COMMON_DIR}/scripts/verify-common.sh"
 
-echo "=== [1/6] Shell 静态语法检查 ==="
+echo "=== [1/6] Shell 与 Python 静态语法检查 ==="
 for sh_file in scripts/*.sh scripts/versions.env; do
   bash -n "${sh_file}"
 done
 for posix_file in files/etc/uci-defaults/*; do
   sh -n "${posix_file}"
 done
+python3 -B -c 'import ast, sys; [ast.parse(open(p, encoding="utf-8").read(), p) for p in sys.argv[1:]]' scripts/smoke-test-qemu.py
 echo "✓ 语法检查通过"
 
 echo "=== [2/6] GitHub Actions YAML 与自动 Release 门禁检查 ==="
@@ -48,6 +49,8 @@ for required in (
     "secrets.COMMON_DEPLOY_KEY",
     "integrate-flowcone.sh",
     "x86_64-unknown-linux-musl",
+    "qemu-system-x86",
+    "smoke-test-qemu.py",
     "inputs.publish_release != false",
     "softprops/action-gh-release",
     "fail_on_unmatched_files: true",
@@ -226,6 +229,7 @@ for d in l2_dirs:
 
 l3_files = [
     *sorted((root / "scripts").glob("*.sh")),
+    *sorted((root / "scripts").glob("*.py")),
     root / "scripts/versions.env",
     *sorted((root / "files/etc/uci-defaults").glob("*")),
 ]
