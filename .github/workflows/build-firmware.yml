@@ -284,7 +284,7 @@ jobs:
             - **构建选项**: `enable_opensurge=${{ steps.tag.outputs.enable_opensurge }}` | `ads_rule_preset=${{ steps.tag.outputs.ads_preset }}` | `upnp_policy=${{ steps.tag.outputs.upnp_policy }}`
             - **源码**: 官方 `immortalwrt/immortalwrt` `v25.12.2` (`${{ steps.tag.outputs.immortalwrt_commit }}`) | 内核 6.12.103 | 包管理器 `apk` | 公共仓 `openwrt-common@${{ steps.tag.outputs.common_ref }}`
             - **机型适配**: 适配 hanwckf/Kwrt 7 分区不死 U-Boot 的 `cmcc_rax3000m-emmc-squashfs-sysupgrade.bin` + MT7976C Wi-Fi 6
-            - **主题**: MaoFan `${{ steps.tag.outputs.maofan_tag }}`（性能缓存、u32 回绕清洗、6s–10s 轮询与全链路屏蔽在线更新）
+            - **主题**: MaoFan `${{ steps.tag.outputs.maofan_tag }}`（增强 u32 回绕清洗、4s–12s 轮询与全链路屏蔽在线更新）
             - **代理**: OpenSurge=`${{ steps.tag.outputs.enable_opensurge }}`（`${{ steps.tag.outputs.opensurge_ref }}`，规则=`${{ steps.tag.outputs.ads_preset }}`）+ OpenClash（备份默认禁用）
             - **加速**: Turbo ACC（Linux 6.12 锁版，纯软件流表卸载 1000M 满速 + 精确流量计量 + Fullcone NAT + BBR，SFE=${{ github.event.inputs.enable_sfe || 'false' }}）
             - **默认 IP**: `${{ steps.tag.outputs.default_lan_ip }}` | 用户名: `root` | 密码: 无
