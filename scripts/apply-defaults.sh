@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# [INPUT]: 依赖 scripts/versions.env、scripts/common-lib.sh、openwrt-common 与 files/etc/{uci-defaults/94-accel-defaults,sysctl.d/99-x86-bbr.conf}；参数为 <openwrt_dir>
-# [OUTPUT]: 注入公共默认态与 OpenSurge 预置资产、写入 x86-64 FlowCone/软卸载/BBR 默认态并锁定 x86-64 官方 Vermagic
-# [POS]: 25.12-x86-64 分支的固件默认态与 Vermagic 注入器
+# [INPUT]: 依赖 scripts/versions.env、scripts/common-lib.sh、openwrt-common、configs/kernel/official-25.12.2-x86-64.config.set 与 files/etc/{uci-defaults/94-accel-defaults,sysctl.d/99-x86-bbr.conf}；参数为 <openwrt_dir>
+# [OUTPUT]: 注入公共默认态、写入 x86-64 FlowCone/软卸载/BBR 默认态，并合并官方内核配置基线以自然生成 x86-64 Vermagic
+# [POS]: 25.12-x86-64 分支的固件默认态与官方内核配置注入器
 # [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 
 set -euo pipefail
@@ -16,7 +16,7 @@ COMMON_DIR="$(resolve_common_dir "${REPO_ROOT}")"
 
 OPENWRT_DIR="$(cd "${1:?Usage: apply-defaults.sh <openwrt_dir>}" && pwd)"
 
-echo "=== 1. 注入 openwrt-common 公共默认态与 OpenSurge 预置资产 ==="
+echo "=== 1. 注入 openwrt-common 公共默认态 ==="
 bash "${COMMON_DIR}/scripts/apply-common-defaults.sh" "${OPENWRT_DIR}"
 
 cd "${OPENWRT_DIR}"
@@ -30,14 +30,30 @@ install -m 0755 "${REPO_ROOT}/files/etc/uci-defaults/94-accel-defaults" \
 install -m 0644 "${REPO_ROOT}/files/etc/sysctl.d/99-x86-bbr.conf" \
   package/base-files/files/etc/sysctl.d/99-x86-bbr.conf
 
-echo "=== 3. 锁定 x86-64 平台 vermagic (${VERMAGIC_X86_64}) ==="
-printf '%s\n' "${VERMAGIC_X86_64}" > vermagic
-if grep -q 'MKHASH.*md5.*\.vermagic' include/kernel-defaults.mk; then
-  sed -i \
-    's|grep.*\.config\.set.*MKHASH.*md5.*\.vermagic|cp $(TOPDIR)/vermagic $(LINUX_DIR)/.vermagic|' \
-    include/kernel-defaults.mk
-  echo "✓ kernel-defaults.mk patched (${VERMAGIC_X86_64})"
-else
-  echo "ERROR: include/kernel-defaults.mk 格式不匹配，无法锁定 vermagic" >&2
+echo "=== 3. 合并官方内核配置基线，自然生成 x86-64 vermagic (${VERMAGIC_X86_64}) ==="
+KERNEL_SET="${REPO_ROOT}/configs/kernel/official-25.12.2-x86-64.config.set"
+[ -s "${KERNEL_SET}" ] || { echo "ERROR: 缺少官方内核配置基线: ${KERNEL_SET}" >&2; exit 1; }
+KERNEL_SET_MD5="$(config_set_vermagic "${KERNEL_SET}")"
+if [ "${KERNEL_SET_MD5}" != "${VERMAGIC_X86_64}" ]; then
+  echo "ERROR: 官方内核配置基线损坏: ${KERNEL_SET_MD5} != ${VERMAGIC_X86_64}" >&2
   exit 1
 fi
+install -m 0644 "${KERNEL_SET}" official-kernel.config
+python3 - include/kernel-defaults.mk <<'PY'
+import sys
+from pathlib import Path
+
+# 必须晚于 CONFIG_KERNEL_* 追加、早于包 KCONFIG 合并，否则官方值会被 OpenWrt 默认项覆盖
+path = Path(sys.argv[1])
+text = path.read_text(encoding="utf-8")
+anchor = "\t$(SCRIPT_DIR)/package-metadata.pl kconfig $(TMP_DIR)/.packageinfo"
+inject = "\tcat $(TOPDIR)/official-kernel.config >> $(LINUX_DIR)/.config.target\n"
+if text.count(anchor) != 1:
+    raise SystemExit(f"ERROR: {path} 的 package-metadata.pl kconfig 锚点数量异常: {text.count(anchor)}")
+if inject in text:
+    if inject + anchor not in text or text.count(inject) != 1:
+        raise SystemExit(f"ERROR: {path} 的官方内核配置注入位置异常")
+else:
+    path.write_text(text.replace(anchor, inject + anchor), encoding="utf-8")
+PY
+echo "✓ 已注入官方内核配置基线，vermagic 由上游规则自然计算"

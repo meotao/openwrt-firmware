@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 [INPUT]: 接收 x86-64 squashfs-combined 镜像路径（.img 或 .img.gz），读取 scripts/versions.env 获取目标版本与 Vermagic
-[OUTPUT]: 启动 QEMU（自动启用 KVM 或回退 TCG）挂双 e1000 网卡验证内核、uci-defaults、FlowCone eBPF TCX、MaoFan、OpenSurge、kmods、qemu-ga 与 LuCI HTTP 全链路
+[OUTPUT]: 启动 QEMU（自动启用 KVM 或回退 TCG）挂双 e1000 网卡验证内核、uci-defaults、FlowCone eBPF TCX、MaoFan、OpenFlow、kmods、qemu-ga 与 LuCI HTTP 全链路
 [POS]: 25.12-x86-64 分支的构建后真核自动冒烟门禁脚本，由 build-firmware.yml 在发布前执行
 [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 """
@@ -112,7 +112,7 @@ class SerialConsole:
         return "\n".join(lines).strip()
 
 
-def run_http_checks(port: int, expect_opensurge: bool = True) -> None:
+def run_http_checks(port: int, expect_openflow: bool = True) -> None:
     cj = http.cookiejar.CookieJar()
     opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(cj))
     base = f"http://127.0.0.1:{port}"
@@ -146,11 +146,12 @@ def run_http_checks(port: int, expect_opensurge: bool = True) -> None:
         "/cgi-bin/luci/admin/system/leds",
         "/cgi-bin/luci/admin/services/appfilter",
         "/cgi-bin/luci/admin/network/turboacc",
+        "/cgi-bin/luci/admin/services/opensurge",
     ]
-    if expect_opensurge:
-        required_paths.append("/cgi-bin/luci/admin/services/opensurge")
+    if expect_openflow:
+        required_paths.append("/cgi-bin/luci/admin/services/openflow")
     else:
-        removed_paths.append("/cgi-bin/luci/admin/services/opensurge")
+        removed_paths.append("/cgi-bin/luci/admin/services/openflow")
 
     for path in required_paths:
         r = opener.open(base + path, timeout=10)
@@ -352,36 +353,38 @@ def main() -> None:
             assert "10-flowcone.nft" in nft_fc, "FlowCone fw4 chain-pre 规则未持久化"
             print(f"✓ [6/9] FlowCone 0.2.7 eBPF TCX 挂载与 fw4 持久化通过 (pid={fc_status.get('pid')}, mem={fc_status.get('memory')})")
 
-            # OpenSurge（可选）预置资产与 OpenClash 默认禁用
-            expect_opensurge = os.environ.get("ENABLE_OPENSURGE", "true").lower() == "true"
-            ads_preset = os.environ.get("OPENSURGE_ADS_PRESET", "builtin").lower()
+            # OpenFlow（可选）预置资产（含 3 条自有广告与隐私防护规则）、OpenClash 默认禁用与零 OpenSurge 残留
+            expect_openflow = os.environ.get("ENABLE_OPENFLOW", "true").lower() == "true"
             upnp_policy = os.environ.get("UPNP_POLICY", "default_safe").lower()
 
+            os_pkg = console.run("apk list -I 2>/dev/null | grep -i opensurge || true")
+            assert not os_pkg.strip(), f"已废弃的 OpenSurge 不得残留:\n{os_pkg}"
             oc_en = console.run("uci -q get openclash.config.enable")
             assert oc_en.strip() == "0", f"OpenClash 应默认禁用，实际: {oc_en}"
-            if expect_opensurge:
+            maofan_keep = console.run("test -s /lib/upgrade/keep.d/maofan && echo OK || echo MISS")
+            assert maofan_keep.strip() == "OK", "缺少 MaoFan 升级保留清单 /lib/upgrade/keep.d/maofan"
+
+            if expect_openflow:
                 expected_assets = [
-                    "/etc/opensurge/ads/builtin/cats_adrules.mrs",
-                    "/etc/opensurge/state/geodata/ASN.mmdb",
-                    "/etc/opensurge/state/geodata/GeoIP.dat",
-                    "/etc/opensurge/state/geodata/GeoSite.dat",
-                    "/etc/opensurge/state/geodata/geoip.metadb",
+                    "/usr/sbin/openflowd",
+                    "/usr/libexec/openflow/mihomo",
+                    "/usr/share/openflow/geodata/geosite.dat",
+                    "/usr/share/openflow/geodata/geoip.dat",
+                    "/usr/share/openflow/ads/ads-f2a0a82f.mrs",
+                    "/usr/share/openflow/ads/ads-ec18d503.mrs",
+                    "/usr/share/openflow/ads/Protection-Lists.json",
+                    "/lib/upgrade/keep.d/openflow",
                 ]
-                if ads_preset == "custom":
-                    expected_assets.extend([
-                        "/etc/opensurge/ads/ads-ec18d503.mrs",
-                        "/etc/opensurge/ads/ads-f2a0a82f.mrs",
-                    ])
                 for asset in expected_assets:
                     chk = console.run(f"test -s '{asset}' && echo OK || echo MISS")
-                    assert chk.strip() == "OK", f"OpenSurge 预置资产缺失或为空: {asset}"
-                os_geo = json.loads(console.run("ubus call opensurge geodata_status"))
-                assert os_geo.get("ok") is True, f"OpenSurge geodata_status 异常: {os_geo}"
-                print(f"✓ [7/9] OpenSurge v0.3.1 预置资产 (ads={ads_preset}) + ubus 正常，OpenClash 默认禁用")
+                    assert chk.strip() == "OK", f"OpenFlow 预置资产缺失或为空: {asset}"
+                of_svc = console.run("/etc/init.d/openflow enabled && /etc/init.d/openflow running && echo OK || echo FAIL")
+                assert of_svc.strip() == "OK", f"OpenFlow 服务未启用或未运行: {of_svc}"
+                print("✓ [7/9] OpenFlow（原版 Mihomo + 3 条自有广告防护规则 + keep.d）待命正常，OpenClash 默认禁用，零 OpenSurge")
             else:
-                os_pkg = console.run("apk list -I 2>/dev/null | grep -i opensurge || true")
-                assert not os_pkg.strip(), f"公共版不应安装 OpenSurge:\n{os_pkg}"
-                print("✓ [7/9] 公共版零 OpenSurge 残留，OpenClash 默认禁用")
+                of_pkg = console.run("apk list -I 2>/dev/null | grep -i openflow || true")
+                assert not of_pkg.strip(), f"公共版不应安装 OpenFlow:\n{of_pkg}"
+                print("✓ [7/9] 公共版零 OpenFlow/OpenSurge 残留，OpenClash 默认禁用")
 
             # MaoFan 主题 + 屏蔽在线升级 + LED 移除 + 核心服务
             theme = console.run("uci -q get luci.main.mediaurlbase")
@@ -399,12 +402,12 @@ def main() -> None:
             for svc in core_svcs:
                 st = console.run(f"/etc/init.d/{svc} enabled && /etc/init.d/{svc} running && echo OK || echo FAIL")
                 assert st.strip() == "OK", f"核心服务未启用或未运行: {svc}"
-            print(f"✓ [8/9] MaoFan v1.3.0 主题/升级拦截、LED 移除与核心服务运行通过 (upnp={upnp_policy})")
+            print(f"✓ [8/9] MaoFan v1.3.2 主题/升级拦截、LED 移除与核心服务运行通过 (upnp={upnp_policy})")
 
             # LuCI HTTP 端到端登录与路由断言
             console.run("ping -c 1 -W 2 192.168.88.2 >/dev/null 2>&1 || true")
-            run_http_checks(http_port, expect_opensurge=expect_opensurge)
-            print(f"✓ [9/9] LuCI HTTP 登录与路由断言全部通过 (opensurge={expect_opensurge})")
+            run_http_checks(http_port, expect_openflow=expect_openflow)
+            print(f"✓ [9/9] LuCI HTTP 登录与路由断言全部通过 (openflow={expect_openflow})")
             print("=== ✅ x86-64 QEMU 真核冒烟测试全项通过 ===")
     except Exception:
         if serial_log and serial_log.is_file():
