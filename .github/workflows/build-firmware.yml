@@ -7,21 +7,13 @@ on:
     branches: [25.12-rax3000m-emmc]
   workflow_dispatch:
     inputs:
-      enable_opensurge:
-        description: '集成自研 OpenSurge 透明代理（勾选=集成 OpenSurge+Geodata；不勾选=纯净公共版仅保留 OpenClash）'
+      enable_openflow:
+        description: '集成自研 OpenFlow 透明代理网关（勾选=集成 OpenFlow+原版 Mihomo+Tailscale+3 条自有广告防护规则；不勾选=纯净公共版仅保留 OpenClash）'
         required: false
         default: true
         type: boolean
-      ads_rule_preset:
-        description: 'OpenSurge 去广告规则（custom=自有隐私保护含PCDN+去广告；builtin=内置 Cats-Team/AdRules；未集成 OpenSurge 时自动忽略）'
-        required: false
-        default: 'custom'
-        type: choice
-        options:
-          - 'custom'
-          - 'builtin'
       upnp_policy:
-        description: 'UPnP 策略（default_safe=全网段放行高端口+禁PCDN端口；static_140_149=仅放行 .140-.149 静态段；disabled=默认关闭 UPnP）'
+        description: 'UPnP 策略（default_safe=标准全网段放行高端口+禁PCDN端口；static_140_149=仅放行 .140-.149 静态段；disabled=默认关闭 UPnP）'
         required: false
         default: 'default_safe'
         type: choice
@@ -29,14 +21,6 @@ on:
           - 'default_safe'
           - 'static_140_149'
           - 'disabled'
-      enable_sfe:
-        description: '启用 TurboACC Shortcut-FE (SFE，与 MTK 硬件卸载/OpenSurge 共存默认关闭)'
-        required: false
-        default: 'false'
-        type: choice
-        options:
-          - 'false'
-          - 'true'
       publish_release:
         description: '编译成功后自动发布 GitHub Release'
         required: false
@@ -54,38 +38,64 @@ env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   verify:
     name: RAX3000M eMMC 仓库与公共仓门禁校验
     runs-on: ubuntu-22.04
+    permissions:
+      contents: read
     steps:
       - name: 检出本分支
         uses: actions/checkout@v4.2.2
+        with:
+          persist-credentials: false
 
-      - name: 读取公共仓锁版 Commit
+      - name: 读取公共仓锁版 Commit（纯文本解析，不执行未审核脚本）
         id: common_meta
         run: |
-          source scripts/versions.env
+          COMMON_REF="$(sed -n 's/^COMMON_REF="\([0-9a-f]\{40\}\)"$/\1/p' scripts/versions.env | head -n 1)"
+          if ! [[ "${COMMON_REF}" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "ERROR: scripts/versions.env 中 COMMON_REF 格式无效" >&2
+            exit 1
+          fi
           echo "ref=${COMMON_REF}" >> "$GITHUB_OUTPUT"
 
       - name: 检出公共组件仓 (openwrt-common)
+        if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
         uses: actions/checkout@v4.2.2
         with:
           repository: meotao/openwrt-common
           ref: ${{ steps.common_meta.outputs.ref }}
           ssh-key: ${{ secrets.COMMON_DEPLOY_KEY }}
+          persist-credentials: false
           path: common
 
-      - name: 执行仓库门禁脚本
+      - name: 确保 zstd 可用（解压内核 ABI 基线）
+        run: |
+          if ! command -v zstd >/dev/null 2>&1; then
+            SUDO=""
+            [ "$(id -u)" -eq 0 ] || SUDO="sudo"
+            ${SUDO} apt-get -qq update
+            ${SUDO} apt-get -qq install -y zstd
+          fi
+
+      - name: 执行全量仓库与公共仓联动门禁（可信上下文）
+        if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
         run: bash scripts/verify-repo.sh
+
+      - name: 执行本分支无私钥静态门禁（Fork PR 兜底）
+        if: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}
+        run: bash scripts/verify-repo.sh --skip-common
 
   build:
     name: 编译 CMCC RAX3000M eMMC (25.12)
     needs: verify
     if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-22.04
+    permissions:
+      contents: write
     timeout-minutes: 360
 
     steps:
@@ -129,7 +139,7 @@ jobs:
             gperf haveged help2man intltool jq lib32gcc-s1 libc6-dev-i386 libelf-dev \
             libfuse-dev libglib2.0-dev libgmp3-dev libltdl-dev libmpc-dev libmpfr-dev \
             libncurses5-dev libncursesw5-dev libpython3-dev libreadline-dev libssl-dev \
-            libtool lld llvm lrzsz mkisofs msmtp nano ninja-build p7zip p7zip-full \
+            libtool lld llvm lrzsz lua5.1 mkisofs msmtp nano ninja-build p7zip p7zip-full \
             patch pkgconf python3 python3-pip python3-ply python3-docutils \
             python3-pyelftools python3-distutils python3-setuptools \
             qemu-utils re2c rsync scons squashfs-tools subversion \
@@ -151,28 +161,28 @@ jobs:
 
       - name: 整合 Linux 6.12 锁定版 TurboACC
         run: |
-          bash scripts/integrate-turboacc.sh \
-            "$WORKSPACE/openwrt" \
-            "${{ github.event.inputs.enable_sfe || 'false' }}"
+          bash scripts/integrate-turboacc.sh "$WORKSPACE/openwrt"
 
-      - name: 整合公共包与可选 OpenSurge (opensurge=${{ inputs.enable_opensurge }}, ads=${{ inputs.ads_rule_preset || 'custom' }})
+      - name: 整合公共包与可选 OpenFlow (openflow=${{ inputs.enable_openflow }})
         env:
-          ENABLE_OPENSURGE: ${{ inputs.enable_opensurge }}
-          OPENSURGE_ADS_PRESET: ${{ inputs.ads_rule_preset || 'custom' }}
-          OPENSURGE_DEPLOY_KEY: ${{ secrets.OPENSURGE_DEPLOY_KEY }}
-          OPENSURGE_REPO_TOKEN: ${{ secrets.OPENSURGE_REPO_TOKEN }}
+          ENABLE_OPENFLOW: ${{ inputs.enable_openflow }}
+          OPENFLOW_DEPLOY_KEY: ${{ secrets.OPENFLOW_DEPLOY_KEY }}
+          OPENFLOW_REPO_TOKEN: ${{ secrets.OPENFLOW_REPO_TOKEN }}
         run: |
           bash common/scripts/integrate-common-packages.sh "$WORKSPACE/openwrt"
 
-      - name: 读取 OpenSurge 锁定 Go 版本（仅启用 OpenSurge）
+      - name: 读取 OpenFlow 锁定 Go 版本（仅启用 OpenFlow）
         id: go_meta
-        if: ${{ inputs.enable_opensurge }}
+        if: ${{ inputs.enable_openflow }}
         run: |
+          OPENFLOW_SUITE_REAL="$(realpath "$WORKSPACE/openwrt/package/openflow-suite")"
+          OPENFLOW_ROOT="$(dirname "${OPENFLOW_SUITE_REAL}")"
+          test -f "${OPENFLOW_ROOT}/inputs/sources.json"
           jq -er '"version=" + (.baseline_go_version | ltrimstr("go"))' \
-            "$WORKSPACE/opensurge-router/inputs/sources.json" >> "$GITHUB_OUTPUT"
+            "${OPENFLOW_ROOT}/inputs/sources.json" >> "$GITHUB_OUTPUT"
 
-      - name: 安装 OpenSurge 匹配 Go 工具链（仅启用 OpenSurge）
-        if: ${{ inputs.enable_opensurge }}
+      - name: 安装 OpenFlow 匹配 Go 工具链（仅启用 OpenFlow）
+        if: ${{ inputs.enable_openflow }}
         uses: actions/setup-go@v5
         with:
           go-version: ${{ steps.go_meta.outputs.version }}
@@ -181,10 +191,8 @@ jobs:
       - name: 更新 feeds、应用公共补丁并注入 RAX3000M eMMC (.bin) 机型
         run: bash scripts/patch-feeds.sh "$WORKSPACE/openwrt"
 
-      - name: 注入默认态、UPnP 策略、TurboACC 加速态与 Filogic Vermagic
+      - name: 注入默认态、UPnP 策略、TurboACC 加速态与官方内核配置基线
         env:
-          ENABLE_OPENSURGE: ${{ inputs.enable_opensurge }}
-          OPENSURGE_ADS_PRESET: ${{ inputs.ads_rule_preset || 'custom' }}
           UPNP_POLICY: ${{ inputs.upnp_policy || 'default_safe' }}
           UPNP_ALLOW_HOSTS: ${{ vars.UPNP_ALLOW_HOSTS }}
           ROOT_SSH_PUBKEY: ${{ secrets.ROOT_SSH_PUBKEY }}
@@ -192,12 +200,12 @@ jobs:
 
       - name: 合成 RAX3000M eMMC 配置并执行硬门禁断言
         env:
-          ENABLE_OPENSURGE: ${{ inputs.enable_opensurge }}
+          ENABLE_OPENFLOW: ${{ inputs.enable_openflow }}
         run: |
           bash scripts/assemble-config.sh \
             "$WORKSPACE/openwrt" \
-            "${{ github.event.inputs.enable_sfe || 'false' }}" \
-            "${{ inputs.enable_opensurge }}"
+            false \
+            "${{ inputs.enable_openflow }}"
 
       - name: SSH 调试 (可选)
         uses: P3TERX/ssh2actions@v1.0.0
@@ -207,21 +215,20 @@ jobs:
         working-directory: ${{ env.WORKSPACE }}/openwrt
         run: |
           make download -j16
-          find dl -size -1024c -exec ls -l {} \;
-          find dl -size -1024c -exec rm -f {} \;
+          find dl/ -type f -size 0c -print -delete
 
       - name: 编译固件
         working-directory: ${{ env.WORKSPACE }}/openwrt
         env:
-          ENABLE_OPENSURGE: ${{ inputs.enable_opensurge }}
+          ENABLE_OPENFLOW: ${{ inputs.enable_openflow }}
         run: |
           MAKE_EXTRA=()
-          if [ "${ENABLE_OPENSURGE}" = "true" ]; then
-            OPENSURGE_GO_BIN="$(command -v go)"
-            MAKE_EXTRA+=("OPENSURGE_GO=${OPENSURGE_GO_BIN}")
-            echo ">>> 编译 CMCC RAX3000M eMMC (opensurge=true) | CPU: $(nproc) | Go: $(${OPENSURGE_GO_BIN} version)"
+          if [ "${ENABLE_OPENFLOW}" = "true" ]; then
+            OPENFLOW_GO_BIN="$(command -v go)"
+            MAKE_EXTRA+=("OPENFLOW_GO=${OPENFLOW_GO_BIN}")
+            echo ">>> 编译 CMCC RAX3000M eMMC (openflow=true) | CPU: $(nproc) | Go: $(${OPENFLOW_GO_BIN} version)"
           else
-            echo ">>> 编译 CMCC RAX3000M eMMC (opensurge=false) | CPU: $(nproc)"
+            echo ">>> 编译 CMCC RAX3000M eMMC (openflow=false) | CPU: $(nproc)"
           fi
           if ! make -j"$(nproc)" "${MAKE_EXTRA[@]}"; then
             set +e
@@ -232,6 +239,9 @@ jobs:
             find build_dir -type f -name '*.rej' -print -exec cat {} \;
             exit "$build_status"
           fi
+
+      - name: 内核 ABI 门禁
+        run: bash scripts/verify-kernel-abi.sh "$WORKSPACE/openwrt" postbuild
 
       - name: 收集并校验固件产物
         run: |
@@ -253,12 +263,10 @@ jobs:
         run: |
           source common/versions-common.env
           source scripts/versions.env
-          OS_FLAG="${{ inputs.enable_opensurge }}"
-          ADS_PRESET="${{ inputs.ads_rule_preset || 'custom' }}"
+          OF_FLAG="${{ inputs.enable_openflow }}"
           UPNP_MODE="${{ inputs.upnp_policy || 'default_safe' }}"
-          VARIANT="$( [ "${OS_FLAG}" = "true" ] && echo "opensurge" || echo "public" )"
-          echo "enable_opensurge=${OS_FLAG}" >> "$GITHUB_OUTPUT"
-          echo "ads_preset=${ADS_PRESET}" >> "$GITHUB_OUTPUT"
+          VARIANT="$( [ "${OF_FLAG}" = "true" ] && echo "openflow" || echo "public" )"
+          echo "enable_openflow=${OF_FLAG}" >> "$GITHUB_OUTPUT"
           echo "upnp_policy=${UPNP_MODE}" >> "$GITHUB_OUTPUT"
           echo "variant=${VARIANT}" >> "$GITHUB_OUTPUT"
           echo "release_tag=25.12-RAX3000M-EMMC-${VARIANT}-$(date +'%Y%m%d-%H%M')-r${{ github.run_number }}" >> "$GITHUB_OUTPUT"
@@ -266,7 +274,7 @@ jobs:
           echo "immortalwrt_commit=${IMMORTALWRT_COMMIT:0:7}" >> "$GITHUB_OUTPUT"
           echo "common_ref=${COMMON_REF:0:12}" >> "$GITHUB_OUTPUT"
           echo "maofan_tag=${MAOFAN_TAG}" >> "$GITHUB_OUTPUT"
-          echo "opensurge_ref=${OPENSURGE_REF:0:12}" >> "$GITHUB_OUTPUT"
+          echo "openflow_ref=${OPENFLOW_REF:0:12}" >> "$GITHUB_OUTPUT"
           echo "default_lan_ip=${DEFAULT_LAN_IP}" >> "$GITHUB_OUTPUT"
 
       - name: 发布 GitHub Release
@@ -281,12 +289,12 @@ jobs:
           fail_on_unmatched_files: true
           body: |
             ## ImmortalWrt 25.12.2 (APK / Linux 6.12.103) + MaoFan ${{ steps.tag.outputs.maofan_tag }} + TurboACC (CMCC RAX3000M eMMC)
-            - **构建选项**: `enable_opensurge=${{ steps.tag.outputs.enable_opensurge }}` | `ads_rule_preset=${{ steps.tag.outputs.ads_preset }}` | `upnp_policy=${{ steps.tag.outputs.upnp_policy }}`
-            - **源码**: 官方 `immortalwrt/immortalwrt` `v25.12.2` (`${{ steps.tag.outputs.immortalwrt_commit }}`) | 内核 6.12.103 | 包管理器 `apk` | 公共仓 `openwrt-common@${{ steps.tag.outputs.common_ref }}`
+            - **构建选项**: `enable_openflow=${{ steps.tag.outputs.enable_openflow }}` | `upnp_policy=${{ steps.tag.outputs.upnp_policy }}`
+            - **源码**: 官方 `immortalwrt/immortalwrt` `v25.12.2` (`${{ steps.tag.outputs.immortalwrt_commit }}`) | 内核 6.12.103（自然对齐官方 vermagic 与 7 道 ABI 门禁） | 包管理器 `apk` | 公共仓 `openwrt-common@${{ steps.tag.outputs.common_ref }}`
             - **机型适配**: 适配 hanwckf/Kwrt 7 分区不死 U-Boot 的 `cmcc_rax3000m-emmc-squashfs-sysupgrade.bin` + MT7976C Wi-Fi 6
             - **主题**: MaoFan `${{ steps.tag.outputs.maofan_tag }}`（增强 u32 回绕清洗、4s–12s 轮询与全链路屏蔽在线更新）
-            - **代理**: OpenSurge=`${{ steps.tag.outputs.enable_opensurge }}`（`${{ steps.tag.outputs.opensurge_ref }}`，规则=`${{ steps.tag.outputs.ads_preset }}`）+ OpenClash（备份默认禁用）
-            - **加速**: Turbo ACC（Linux 6.12 锁版，纯软件流表卸载 1000M 满速 + 精确流量计量 + Fullcone NAT + BBR，SFE=${{ github.event.inputs.enable_sfe || 'false' }}）
+            - **代理**: OpenFlow=`${{ steps.tag.outputs.enable_openflow }}`（`${{ steps.tag.outputs.openflow_ref }}`，内置原版 Mihomo + Tailscale + 3 条自有广告防护规则）+ OpenClash（备份默认禁用）
+            - **加速**: Turbo ACC（Linux 6.12 锁版，方案 2 修订版：纯软件流表卸载 1000M 满速 + 精确流量计量 + 官方 Fullcone NAT r100 永不占槽补丁 + BBR）
             - **默认 IP**: `${{ steps.tag.outputs.default_lan_ip }}` | 用户名: `root` | 密码: 无
             - **构建记录**: [Run #${{ github.run_number }}](https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }})
           files: firmware/rax3000m-emmc/*
